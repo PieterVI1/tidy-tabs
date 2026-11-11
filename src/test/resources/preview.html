@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidy Tabs preview</title>
+<style>
+	:root {
+		--bg: #1e1e1e; --panel: #282828; --cell: #3a352d; --cell-border: #4b4337; --text: #e6e6e6;
+		--muted: #9a9a9a; --accent: #ff9b2f; --filler: #2b2925;
+	}
+	* { box-sizing: border-box; }
+	body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; }
+	header { position: sticky; top: 0; z-index: 2; background: var(--panel); padding: 10px 16px;
+		display: flex; flex-wrap: wrap; gap: 14px; align-items: center; border-bottom: 1px solid #000; }
+	header h1 { font-size: 15px; margin: 0 8px 0 0; color: var(--accent); }
+	label { color: var(--muted); }
+	select { background: #1b1b1b; color: var(--text); border: 1px solid #555; padding: 3px 6px; border-radius: 3px; }
+	.stats { color: var(--muted); }
+	.stats b { color: var(--text); }
+	.bad { color: #ff6b6b !important; }
+	main { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; align-items: flex-start; }
+	.tab { background: var(--panel); border-radius: 6px; padding: 10px; }
+	.tab h2 { font-size: 13px; margin: 0 0 2px; }
+	.tab .sub { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+	.grid { display: grid; grid-template-columns: repeat(8, 38px); gap: 2px; }
+	.c { width: 38px; height: 34px; background: var(--cell); border: 2px solid var(--cell-border); border-radius: 3px;
+		position: relative; display: flex; align-items: center; justify-content: center; }
+	.c img { max-width: 32px; max-height: 28px; image-rendering: pixelated; }
+	.c.ph img { opacity: .35; }
+	.c.f { background: var(--filler); border-style: dashed; }
+	.c .q { position: absolute; left: 2px; top: 0; font-size: 10px; color: #ffff00; text-shadow: 1px 1px #000; }
+	.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; max-width: 320px; font-size: 11px; color: var(--muted); }
+	.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 4px; background: var(--c); }
+	#tip { position: fixed; z-index: 5; max-width: 420px; background: #111; border: 1px solid #555; border-radius: 4px;
+		padding: 8px 10px; pointer-events: none; display: none; font-size: 12px; }
+	#tip b { color: var(--accent); }
+	#tip i { color: var(--text); display: block; margin-top: 3px; }
+	#tip pre { color: var(--muted); white-space: pre-wrap; margin: 4px 0 0; font: inherit; }
+</style>
+</head>
+<body>
+<header>
+	<h1>Tidy Tabs preview</h1>
+	<label>Bank <select id="bank"></select></label>
+	<label>Bank fillers <select id="mode"></select></label>
+	<label>Potions <select id="potions"></select></label>
+	<label>Skilling columns <select id="skills"></select></label>
+	<span class="stats" id="stats"></span>
+</header>
+<main id="tabs"></main>
+<div id="tip"></div>
+<script>
+const DATA = /*DATA*/{};
+const $ = id => document.getElementById(id);
+const ICON = id => `https://static.runelite.net/cache/item/icon/${id}.png`;
+
+function options(sel, values, value) {
+	sel.innerHTML = values.map(v => `<option${v === value ? " selected" : ""}>${v}</option>`).join("");
+}
+
+function init() {
+	const banks = Object.keys(DATA);
+	options($("bank"), banks, banks[0]);
+	options($("potions"), ["DOSE_COLUMNS", "RECIPE_ROWS", "DENSE"], "DOSE_COLUMNS");
+	$("bank").onchange = () => { setModes(); render(); };
+	$("mode").onchange = render;
+	$("potions").onchange = render;
+	options($("skills"), ["BIGGER_APART", "PACKED", "EVERY_SKILL_APART"], "BIGGER_APART");
+	$("skills").onchange = render;
+	setModes();
+	render();
+}
+
+function setModes() {
+	const bank = DATA[$("bank").value];
+	options($("mode"), ["ALIGNED", "BALANCED", "COMPACT"], bank.auto);
+}
+
+function fmt(n) { return n >= 1e7 ? Math.floor(n / 1e6) + "M" : n >= 1e5 ? Math.floor(n / 1e3) + "K" : String(n); }
+
+function render() {
+	const bank = DATA[$("bank").value];
+	const v = bank.variants[$("mode").value + "/" + $("potions").value + "/" + $("skills").value];
+	const extra = Math.max(0, v.fillers - bank.fillersInBank);
+	const free = bank.capacity > 0 ? bank.capacity - bank.slots : null;
+	$("stats").innerHTML = `<b>${v.fillers}</b> fillers (${extra} more than you have)` +
+		(free !== null ? `, <span class="${v.fits ? "" : "bad"}"><b>${free}</b> free slots${v.fits ? "" : " – doesn't fit"}</span>` : "") +
+		` · Auto picks <b>${bank.auto}</b>`;
+	const main = $("tabs");
+	main.innerHTML = "";
+	for (const t of v.tabs) {
+		const card = document.createElement("section");
+		card.className = "tab";
+		card.innerHTML = `<h2>${t.title}</h2><div class="sub">${t.items} items, ${t.fillers} fillers</div>`;
+		const grid = document.createElement("div");
+		grid.className = "grid";
+		for (const c of t.cells) {
+			const el = document.createElement("div");
+			const sec = t.sections[c.s];
+			if (c.i === undefined) {
+				el.className = "c f";
+				if (sec) el.style.borderColor = sec.rgb + "55";
+			} else {
+				el.className = "c" + (c.p ? " ph" : "");
+				if (sec) el.style.borderColor = sec.rgb;
+				el.innerHTML = `<img loading="lazy" src="${ICON(c.i)}" alt="">` + (c.q > 1 ? `<span class="q">${fmt(c.q)}</span>` : "");
+				el.onmouseenter = e => tip(e, c, sec);
+				el.onmousemove = move;
+				el.onmouseleave = () => $("tip").style.display = "none";
+			}
+			grid.appendChild(el);
+		}
+		card.appendChild(grid);
+		const used = [...new Set(t.cells.map(c => c.s).filter(s => s >= 0))];
+		const legend = document.createElement("div");
+		legend.className = "legend";
+		legend.innerHTML = used.map(s => t.sections[s]).filter(Boolean)
+			.map(s => `<span style="--c:${s.rgb}">${s.name}</span>`).join("");
+		card.appendChild(legend);
+		main.appendChild(card);
+	}
+}
+
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+
+function tip(e, c, sec) {
+	const t = $("tip");
+	t.innerHTML = `<b>${esc(c.n)}${c.p ? " (placeholder)" : ""}</b>` + (sec ? `<div>${esc(sec.name)}</div>` : "") +
+		(c.r ? `<i>${esc(c.r)}</i>` : "") + (c.d ? `<pre>${esc(c.d)}</pre>` : "");
+	t.style.display = "block";
+	move(e);
+}
+
+function move(e) {
+	const t = $("tip");
+	const x = Math.min(e.clientX + 14, window.innerWidth - t.offsetWidth - 8);
+	const y = Math.min(e.clientY + 14, window.innerHeight - t.offsetHeight - 8);
+	t.style.left = x + "px";
+	t.style.top = y + "px";
+}
+
+init();
+</script>
+</body>
+</html>
