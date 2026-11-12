@@ -10,7 +10,7 @@ A RuneLite plugin that plans a clean layout for your **real** bank tabs (so it a
 | **1 Gear** | One 2-column, 5-row block per combat style (melee / magic / ranged by default): helm, body, legs, boots, weapon on the left; amulet, cape, gloves, ring, shield on the right. Each block holds your best item per slot, at the same position in every block, in every filler mode. Spec weapons and style-neutral gear (void, slayer helm, ring of suffering...) fill the 2 columns on the right. Below that is a slot grid: every row is one slot (helms, bodies, legs...), every set stands as a column (owned or placeholder), and single pieces fill their slot's row. Then a slayer block. |
 | **2 Supplies** | Ammo and runes side by side (4 columns each), potions (or herblore recipe rows), food. |
 | **3 Teleports** | Teleport jewellery & capes, tablets, scrolls, other teleports. |
-| **4 Skilling** | Skilling outfits as one column each (head, body, legs, feet) in skill order; outfits with more pieces (rogue's gloves) at the right edge with the extra piece underneath. Tools fill the space around them. |
+| **4 Skilling** | Skilling outfits as one column each (head, body, legs, feet) in skill order; outfits with more pieces (rogue's gloves) at the right edge with the extra piece underneath. Tools fill the space around them. Then Sailing supplies: repair kits, cannonballs, salvage, ship parts, paints and the rest. |
 | **5 Resources** | Logs above planks, ores, bars, uncut above cut gems, raw fish & meat, hides, bones, essence, crafting. Sorted by tier. |
 | **6 Herblore & farming** | Grimy above clean herbs, unf potions, secondaries, seeds, saplings, produce. |
 | **7 Capes & cosmetics** | Skill capes with each hood under its cape, cosmetic outfits standing as columns, pets. |

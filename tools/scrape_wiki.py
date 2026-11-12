@@ -57,6 +57,8 @@ CATEGORY_TAGS = {
     "Slayer boosting items": "slayer",
     "Pets": "pet",
     "Prayer items": "prayer",
+    # boats, ship parts, salvage, paints, sea charting... (logs, planks and bars in it stay resources)
+    "Sailing": "sailing",
 }
 
 

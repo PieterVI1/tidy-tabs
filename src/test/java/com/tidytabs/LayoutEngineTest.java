@@ -390,6 +390,22 @@ public class LayoutEngineTest
 	}
 
 	@Test
+	public void sailingSuppliesGetTheirOwnGroup()
+	{
+		List<ItemFacts> bank = facts("Teak repair kit", "Steel cannonball", "Dragon cannonball", "Shark paint",
+			"Boat bottle (empty)", "Small salvage", "Bronze keel parts", "Camphor plank", "Camphor logs", "Lead bar");
+		LayoutSettings s = LayoutSettings.builder().build();
+		for (ItemFacts i : bank)
+		{
+			com.tidytabs.layout.Classifier.Group g = com.tidytabs.layout.Classifier.classify(i, s).getGroup();
+			boolean material = i.getName().startsWith("Camphor") || i.getName().equals("Lead bar");
+			assertEquals(i.getName(), !material, g == com.tidytabs.layout.Classifier.Group.SAILING);
+		}
+		LayoutEngine.Plan plan = LayoutEngine.plan(bank, s);
+		print(plan.getTabs().get(0));
+	}
+
+	@Test
 	public void sharedTabMergesKinds()
 	{
 		java.util.Map<com.tidytabs.model.TabKind, Integer> numbers = new java.util.EnumMap<>(com.tidytabs.model.TabKind.class);

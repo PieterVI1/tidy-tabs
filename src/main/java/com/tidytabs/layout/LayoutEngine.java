@@ -241,6 +241,10 @@ public final class LayoutEngine
 				return Comparator.comparing((ItemFacts i) -> Classifier.FLETCHING.equals(keys.get(i))).thenComparing(BY_TIER);
 			case CLUE_ITEMS:
 				return Comparator.comparingInt(Classifier::clueTierRank).thenComparing(ItemFacts::getName);
+			case SAILING:
+				// repair kits, cannonballs, salvage, ship parts, paints, the rest; cheapest (lowest tier) first
+				return Comparator.comparingInt((ItemFacts i) -> Classifier.SAILING_KINDS.indexOf(keys.get(i)))
+					.thenComparing(BY_TIER);
 			case CURRENCY:
 				// coins first, then platinum tokens, then the rest by name
 				return Comparator.comparingInt((ItemFacts i) -> currencyRank(i.getName())).thenComparing(ItemFacts::getName);

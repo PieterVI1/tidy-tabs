@@ -45,6 +45,8 @@ public final class Classifier
 		SKILLING_OUTFITS(TabKind.SKILLING, "Skilling outfits"),
 		TOOLS(TabKind.SKILLING, "Tools"),
 		SKILLING_JEWELLERY(TabKind.SKILLING, "Skilling wearables, jewellery & tiaras"),
+		// repair kits, cannonballs, salvage, ship parts, paints...
+		SAILING(TabKind.SKILLING, "Sailing"),
 		// resources tab
 		LOGS(TabKind.RESOURCES, "Logs"),
 		PLANKS(TabKind.RESOURCES, "Planks"),
@@ -331,6 +333,61 @@ public final class Classifier
 			|| n.endsWith(" bow (u)") || n.endsWith("shortbow (u)") || n.endsWith("longbow (u)");
 	}
 
+	/** Sailing kinds in the order they sit in the group. */
+	static final List<String> SAILING_KINDS = Arrays.asList("repair kit", "cannonball", "salvage", "ship part", "paint",
+		"other");
+
+	/** Tags that win over the wiki's Sailing category: these items belong with the rest of their kind. */
+	private static final List<String> NOT_SAILING_TAGS = Arrays.asList("log", "ore", "bar", "food", "fish", "potion",
+		"potion_unf", "teleport", "rune", "secondary", "seed", "herb", "gem", "bone", "clue", "pet", "tool", "jewellery");
+
+	/**
+	 * The Sailing kind (see {@link #SAILING_KINDS}) of a Sailing supply, or null. Wiki Sailing items count
+	 * unless they're materials or supplies of another kind (camphor logs, planks, lead bars, fish...) or keys
+	 * (the stormy key stays in misc with the other keys);
+	 * repair kits, cannonballs and boat bottles count by name.
+	 */
+	static String sailingKind(ItemFacts item, String n)
+	{
+		if (n.contains("cannonball"))
+		{
+			return "cannonball";
+		}
+		boolean byName = n.endsWith("repair kit") || n.startsWith("boat bottle");
+		if (!byName)
+		{
+			if (!item.hasTag("sailing") || item.getEquip() != null || n.endsWith(" plank") || n.endsWith(" logs")
+				|| n.endsWith(" ore") || n.endsWith(" nails") || n.endsWith(" key"))
+			{
+				return null;
+			}
+			for (String tag : NOT_SAILING_TAGS)
+			{
+				if (item.hasTag(tag))
+				{
+					return null;
+				}
+			}
+		}
+		if (n.endsWith("repair kit"))
+		{
+			return "repair kit";
+		}
+		if (n.contains("salvage"))
+		{
+			return "salvage";
+		}
+		if (n.endsWith(" parts") || n.contains("keel") || n.contains("hull") || n.contains("sail"))
+		{
+			return "ship part";
+		}
+		if (n.endsWith(" paint"))
+		{
+			return "paint";
+		}
+		return "other";
+	}
+
 	public static Placement classify(ItemFacts item, LayoutSettings settings)
 	{
 		// free-to-play worlds show members items as "Headless arrow (Members)"
@@ -369,6 +426,11 @@ public final class Classifier
 		if (isSlayerItem(item))
 		{
 			return new Placement(settings.isSlayerInGearTab() ? Group.SLAYER : Group.OTHER, n);
+		}
+		String sailing = sailingKind(item, n);
+		if (sailing != null)
+		{
+			return new Placement(Group.SAILING, sailing);
 		}
 		if (isAmmo(item))
 		{
