@@ -16,7 +16,8 @@ import java.util.Locale;
  * <li>law, nature, cosmic, soul, astral</li>
  * <li>body, a second rune pouch, anything else</li>
  * </ol>
- * The block is 5 columns wide; ammo takes the 3 columns left of it.
+ * The block is 5 columns wide; ammo takes the 3 columns left of it. The last row (body, ...) sits at the
+ * right edge, so the ammo can carry on to the left of it.
  */
 final class RuneRows
 {
@@ -61,6 +62,17 @@ final class RuneRows
 	/** The rune rows (each at most {@code width} long), by type. */
 	static List<List<Integer>> rows(List<ItemFacts> runes, int width)
 	{
+		List<List<Integer>> out = new ArrayList<>();
+		rows(runes, width, out);
+		return out;
+	}
+
+	/**
+	 * Fills {@code out} with the rune rows and returns the index of the first loose row (body rune, a second
+	 * pouch, other runes), or {@code out.size()} when there is none.
+	 */
+	static int rows(List<ItemFacts> runes, int width, List<List<Integer>> out)
+	{
 		List<List<ItemFacts>> byRow = new ArrayList<>();
 		for (int r = 0; r < ROWS.size(); r++)
 		{
@@ -80,9 +92,13 @@ final class RuneRows
 			}
 			byRow.get(row).add(i);
 		}
-		List<List<Integer>> out = new ArrayList<>();
+		int firstLoose = 0;
 		for (int r = 0; r < byRow.size(); r++)
 		{
+			if (r == ROWS.size() - 1)
+			{
+				firstLoose = out.size();
+			}
 			List<ItemFacts> row = byRow.get(r);
 			row.sort(Comparator.comparingInt((ItemFacts i) -> posOf(i.getName())).thenComparing(ItemFacts::getName));
 			List<Integer> ids = new ArrayList<>();
@@ -99,6 +115,6 @@ final class RuneRows
 				out.add(new ArrayList<>(ids.subList(start, Math.min(ids.size(), start + width))));
 			}
 		}
-		return out;
+		return firstLoose;
 	}
 }

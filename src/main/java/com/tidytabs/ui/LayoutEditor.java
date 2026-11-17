@@ -446,7 +446,8 @@ class LayoutEditor extends JPanel
 
 	private static String label(GroupSpec g)
 	{
-		String extra = g.getNewRow() == NewRow.DEFAULT ? "" : g.getNewRow() == NewRow.ALWAYS ? "  [new row]" : "  [shares row]";
+		String extra = g.getNewRow() == NewRow.DEFAULT ? "" : g.getNewRow() == NewRow.ALWAYS ? "  [new row]"
+			: g.getNewRow() == NewRow.NEVER ? "  [right behind]" : "  [shares row]";
 		return g.getGroup().getLabel() + extra;
 	}
 

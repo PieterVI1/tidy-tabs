@@ -8,11 +8,11 @@ A RuneLite plugin that plans a clean layout for your **real** bank tabs (so it a
 |---|---|
 | **Main tab** | Side by side: currencies in columns 1–4 (coins top-left), graceful (2×3 blocks), clue scrolls and scroll boxes. Arranged last, after everything else has moved out. |
 | **1 Gear** | One 2-column, 5-row block per combat style (melee / magic / ranged by default): helm, body, legs, boots, weapon on the left; amulet, cape, gloves, ring, shield on the right. Each block holds your best item per slot, at the same position in every block, in every filler mode. Spec weapons and style-neutral gear (void, slayer helm, ring of suffering...) fill the 2 columns on the right. Below that is a slot grid: every row is one slot (helms, bodies, legs...), every set stands as a column (owned or placeholder), and single pieces fill their slot's row. Then a slayer block. |
-| **2 Supplies** | Ammo and runes side by side (4 columns each), potions (or herblore recipe rows), food. |
-| **3 Teleports** | Teleport jewellery & capes, tablets, scrolls, other teleports. |
-| **4 Skilling** | Skilling outfits as one column each (head, body, legs, feet) in skill order; outfits with more pieces (rogue's gloves) at the right edge with the extra piece underneath. Tools fill the space around them. Then Sailing supplies: repair kits, cannonballs, salvage, ship parts, paints and the rest. |
-| **5 Resources** | Logs above planks, ores, bars, uncut above cut gems, raw fish & meat, hides, bones, essence, crafting. Sorted by tier. |
-| **6 Herblore & farming** | Grimy above clean herbs, unf potions, secondaries, seeds, saplings, produce. |
+| **2 Supplies** | Runes in rows of 5 on the right (pouch + elementals, combination, combat, utility runes), with the body rune at the right edge of the last row. Ammo fills the 3 columns left of the runes and the rest of the body rune's row. Then elemental staffs (air, water, earth, fire, then combination staffs; your best magic weapon stays in the gear tab), potions (or herblore recipe rows), food. |
+| **3 Teleports** | Teleport jewellery & capes (and the dramen and lunar staffs), tablets, scrolls, other teleports. |
+| **4 Skilling** | Skilling outfits as one column each (head, body, legs, feet) in skill order; outfits with more pieces (rogue's gloves) at the right edge with the extra piece underneath. Tools fill the space around them. Sailing supplies are a section of their own after the other skills: repair kits, cannonballs, salvage, ship parts, paints and the rest. |
+| **5 Resources** | Logs with planks and nails right behind them, ores, bars, uncut above cut gems, raw fish & meat, hides, bones, essence, crafting. Sorted by tier. |
+| **6 Herblore & farming** | Grimy herbs with the herblore tools (pestle and mortar, amulet of chemistry) right behind them, clean herbs, unf potions, secondaries, seeds, saplings, produce. |
 | **7 Capes & cosmetics** | Skill capes with each hood under its cape, cosmetic outfits standing as columns, pets. |
 | **8 Loot & misc** | Alchables (high alch beats the GE price), drops by value, trash below a gp threshold, clue step items (things emote clues ask for that would otherwise be loot), quest items, other. Tradeable gear that your best item outclasses ends up here too. |
 
@@ -25,7 +25,7 @@ Sets are matched on the first word of the name (Justiciar, Ancestral, Karil's, R
 - Add, rename, delete and reorder tabs (up to 9). An empty tab is skipped.
 - Move any group (Food, Pets, Runes, Logs...) to another tab or to *Not organised*, and change the order of the groups in a tab.
 - Per tab: *Tidiest layout* spends fillers freely there.
-- Per group: when it starts on a new row, and for grimy/clean herbs, uncut/cut gems and logs/planks whether their rows line up.
+- Per group: when it starts on a new row (*Never* puts it right behind the group before, like planks behind logs), and for grimy/clean herbs, uncut/cut gems and logs/planks whether their rows line up.
 - *Copy* and *Paste* share a layout as text; *Reset* goes back to the built-in one.
 
 Some groups get their special shape only when they share a tab: currency, graceful and pets go in columns; runes and ammo sit side by side; the food row sits above the brews when Food is in the potions' tab.
@@ -78,7 +78,7 @@ At runtime, live equipment stats, alch values and GE prices come from the RuneLi
 
 ```
 ./gradlew test   # layout + guide tests, incl. a simulated bank that follows the guide to completion
-./gradlew run    # starts RuneLite with the plugin loaded
+./gradlew run    # starts RuneLite with the plugin loaded (on Windows: double-click run.bat)
 ```
 
 ### Previewing layouts without the game

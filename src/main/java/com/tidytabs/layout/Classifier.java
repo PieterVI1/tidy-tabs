@@ -33,6 +33,7 @@ public final class Classifier
 		// supplies tab
 		AMMO(TabKind.SUPPLIES, "Ammo"),
 		RUNES(TabKind.SUPPLIES, "Runes"),
+		ELEMENTAL_STAFFS(TabKind.SUPPLIES, "Elemental staffs"),
 		POTIONS(TabKind.SUPPLIES, "Potions"),
 		FOOD(TabKind.SUPPLIES, "Food"),
 		// teleports tab
@@ -61,6 +62,7 @@ public final class Classifier
 		CRAFTING(TabKind.RESOURCES, "Crafting"),
 		// herblore & farming tab
 		HERBS_GRIMY(TabKind.HERBLORE, "Grimy herbs"),
+		HERBLORE_TOOLS(TabKind.HERBLORE, "Herblore tools"),
 		HERBS_CLEAN(TabKind.HERBLORE, "Clean herbs"),
 		UNF_POTIONS(TabKind.HERBLORE, "Unfinished potions"),
 		SECONDARIES(TabKind.HERBLORE, "Secondaries"),
@@ -235,6 +237,53 @@ public final class Classifier
 	static final List<String> TOOL_SKILLS = Arrays.asList("mining", "woodcutting", "fishing", "farming", "hunter",
 		"crafting", "smithing", "fletching", "firemaking", "construction", "herblore", "runecraft", "other");
 
+	/** Elements in rune order: the four elemental runes, then the combination runes. */
+	static final List<String> STAFF_ELEMENTS = Arrays.asList("air", "water", "earth", "fire", "mist", "dust", "mud",
+		"smoke", "steam", "lava");
+
+	/**
+	 * Elemental staffs (infinite runes) by element, then tier: staff of air, air battlestaff, mystic air staff,
+	 * staff of water... -1 for anything else.
+	 */
+	public static int elementalStaffRank(String name)
+	{
+		// "(or)" ornament kits, "(Members)" on free worlds
+		String n = name.toLowerCase(Locale.ROOT).replaceAll("\\s*\\(.*\\)$", "");
+		String[][] tiers = {{"staff of ", ""}, {"", " battlestaff"}, {"mystic ", " staff"}};
+		for (int t = 0; t < tiers.length; t++)
+		{
+			if (n.startsWith(tiers[t][0]) && n.endsWith(tiers[t][1]))
+			{
+				int e = STAFF_ELEMENTS.indexOf(n.substring(tiers[t][0].length(), n.length() - tiers[t][1].length()));
+				if (e >= 0)
+				{
+					return e * tiers.length + t;
+				}
+			}
+		}
+		return -1;
+	}
+
+	public static boolean isElementalStaff(ItemFacts item)
+	{
+		return elementalStaffRank(item.getName()) >= 0;
+	}
+
+	/** Wearables that are mostly used to get around: fairy ring staffs. */
+	static final Set<String> TELEPORT_GEAR = new HashSet<>(Arrays.asList("dramen staff", "lunar staff"));
+
+	/** Teleport items: the wiki's teleport category plus {@link #TELEPORT_GEAR}. */
+	public static boolean isTeleport(ItemFacts item)
+	{
+		return item.hasTag("teleport") || TELEPORT_GEAR.contains(item.getName().toLowerCase(Locale.ROOT));
+	}
+
+	/** Skilling items the wiki doesn't list as tools. */
+	static final Set<String> EXTRA_TOOLS = new HashSet<>(Arrays.asList("clockwork"));
+
+	/** Crafting supplies the wiki doesn't list as crafting items: glassmaking ingredients. */
+	static final Set<String> CRAFTING_SUPPLIES = new HashSet<>(Arrays.asList("bucket of sand", "soda ash"));
+
 	/** The skill a tool is for, by name ("Dragon pickaxe" -> mining). "other" when unknown. */
 	static String toolSkill(String name)
 	{
@@ -262,7 +311,7 @@ public final class Classifier
 			return "farming";
 		}
 		if (n.contains("snare") || n.contains("box trap") || n.contains("butterfly") || n.contains("noose wand")
-			|| n.contains("teasing stick") || n.contains("impling jar"))
+			|| n.contains("teasing stick") || n.contains("impling jar") || n.equals("clockwork"))
 		{
 			return "hunter";
 		}
@@ -394,6 +443,10 @@ public final class Classifier
 		String n = item.getName().toLowerCase(Locale.ROOT).replaceFirst(" \\(members\\)$", "");
 		String fam = item.familyName();
 
+		if (elementalStaffRank(n) >= 0)
+		{
+			return new Placement(Group.ELEMENTAL_STAFFS, n);
+		}
 		if (CURRENCY.contains(n) || ACCESS_KEYS.contains(n))
 		{
 			return new Placement(Group.CURRENCY, n);
@@ -445,7 +498,7 @@ public final class Classifier
 		{
 			return new Placement(Group.UNF_POTIONS, n);
 		}
-		if (item.hasTag("teleport"))
+		if (isTeleport(item))
 		{
 			if (item.getEquip() != null)
 			{
@@ -477,9 +530,11 @@ public final class Classifier
 		{
 			return new Placement(Group.FOOD, n);
 		}
-		if (item.hasTag("tool"))
+		if (item.hasTag("tool") || EXTRA_TOOLS.contains(n))
 		{
-			return new Placement(Group.TOOLS, toolSkill(item.getName()));
+			String skill = toolSkill(item.getName());
+			// pestle and mortar: with the herbs, not in the skilling tab
+			return new Placement("herblore".equals(skill) ? Group.HERBLORE_TOOLS : Group.TOOLS, skill);
 		}
 		if (item.hasTag("log") || n.equals("logs") || n.endsWith(" logs"))
 		{
@@ -567,14 +622,16 @@ public final class Classifier
 			|| n.endsWith(" signet")))
 		{
 			// dodgy necklaces, amulets of chemistry, binding necklaces, rings of forging, runecrafting tiaras...
-			return new Placement(Group.SKILLING_JEWELLERY, n);
+			// herblore ones (amulet of chemistry) go with the herbs
+			return new Placement("herblore".equals(SkillingTab.wearableSkill(n)) ? Group.HERBLORE_TOOLS
+				: Group.SKILLING_JEWELLERY, n);
 		}
 		if (item.getEquip() != null)
 		{
 			// wearable but no combat stats: cosmetics, holiday items, non-skilling outfits
 			return new Placement(Group.OUTFITS, fam);
 		}
-		if (item.hasTag("crafting"))
+		if (item.hasTag("crafting") || CRAFTING_SUPPLIES.contains(n))
 		{
 			return new Placement(Group.CRAFTING, n);
 		}

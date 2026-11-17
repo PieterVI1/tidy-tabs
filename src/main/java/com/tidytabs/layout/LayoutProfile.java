@@ -43,7 +43,8 @@ public class LayoutProfile
 	{
 		DEFAULT("Default"),
 		ALWAYS("Always"),
-		IF_NO_FIT("If it doesn't fit");
+		IF_NO_FIT("If it doesn't fit"),
+		NEVER("Never: right behind the group before");
 
 		private final String label;
 
@@ -201,11 +202,22 @@ public class LayoutProfile
 		{
 			if (g.getKind() == kind && !HIDDEN.contains(g))
 			{
-				GroupSpec spec = new GroupSpec(g);
+				GroupSpec spec = defaultSpec(g);
 				spec.lineUp = lineUp;
 				tab.groups.add(spec);
 			}
 		}
+	}
+
+	/** A group's built-in options: planks right behind the logs, herblore tools right behind the grimy herbs. */
+	private static GroupSpec defaultSpec(Group g)
+	{
+		GroupSpec spec = new GroupSpec(g);
+		if (g == Group.PLANKS || g == Group.HERBLORE_TOOLS)
+		{
+			spec.newRow = NewRow.NEVER;
+		}
+		return spec;
 	}
 
 	public LayoutProfile copy()
@@ -301,12 +313,12 @@ public class LayoutProfile
 			TabSpec t = tabOf(before);
 			if (t != null)
 			{
-				t.groups.add(t.indexOf(before) + 1, new GroupSpec(g));
+				t.groups.add(t.indexOf(before) + 1, defaultSpec(g));
 				return;
 			}
 		}
 		TabSpec first = tabs.isEmpty() ? main : tabs.get(0);
-		first.groups.add(0, new GroupSpec(g));
+		first.groups.add(0, defaultSpec(g));
 	}
 
 	/** The tab (or main area) holding this group; null when it isn't organised. */

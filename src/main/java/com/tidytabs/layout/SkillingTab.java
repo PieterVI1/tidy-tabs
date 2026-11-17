@@ -14,7 +14,8 @@ import java.util.Map;
 
 /**
  * The skilling tab, one coloured section per skill holding everything for that skill: its outfit (a column:
- * head, body, legs, feet), its tools and its skilling wearables / jewellery. Items flow column by column,
+ * head, body, legs, feet), its tools and its skilling wearables / jewellery. Sailing supplies in the same tab
+ * get a section of their own after the other skills. Items flow column by column,
  * 4 rows tall, so a skill's things sit together and skills follow each other without gaps.
  */
 final class SkillingTab
@@ -28,11 +29,11 @@ final class SkillingTab
 	/** Skill order of the sections. */
 	static final List<String> SKILLS = Arrays.asList("mining", "smithing", "fishing", "cooking", "woodcutting",
 		"firemaking", "fletching", "crafting", "farming", "hunter", "construction", "herblore", "runecraft", "thieving",
-		"agility", "prayer", "other");
+		"agility", "prayer", "sailing", "other");
 
 	private static final int[] COLORS = {
 		0x95A5A6, 0xE67E22, 0x3498DB, 0xE74C3C, 0x27AE60, 0xF39C12, 0x16A085, 0x9B59B6, 0x2ECC71, 0xD35400,
-		0xA0522D, 0x1ABC9C, 0x5DADE2, 0x8E44AD, 0x48C9B0, 0xF7DC6F, 0x7F8C8D,
+		0xA0522D, 0x1ABC9C, 0x5DADE2, 0x8E44AD, 0x48C9B0, 0xF7DC6F, 0x2471A3, 0x7F8C8D,
 	};
 
 	private static final Slot[] OUTFIT_COLUMN = {Slot.HEAD, Slot.BODY, Slot.LEGS, Slot.FEET};
@@ -119,6 +120,8 @@ final class SkillingTab
 		{
 			items.get(wearableSkill(i.getName())).add(i);
 		}
+		// sailing supplies when they share the tab, already in their own order (repair kits, cannonballs...)
+		items.get("sailing").addAll(groups.getOrDefault(Group.SAILING, Collections.emptyList()));
 
 		// flow everything column by column (4 tall): an outfit always starts a fresh column
 		List<ItemFacts[]> columns = new ArrayList<>();

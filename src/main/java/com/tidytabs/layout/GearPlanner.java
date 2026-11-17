@@ -87,6 +87,9 @@ public class GearPlanner
 		}
 	}
 
+	/** Below this much defence (and no other stats) a wearable is a cosmetic, not combat gear. */
+	private static final int COSMETIC_DEFENCE = 25;
+
 	/** Gear that works for every style and should never be pulled into one style block. */
 	private static final String[] NEUTRAL_PREFIXES = {
 		"slayer helmet", "black mask", "salve amulet", "void knight", "elite void", "void mage helm",
@@ -134,7 +137,11 @@ public class GearPlanner
 		int winners = (melee == top ? 1 : 0) + (ranged == top ? 1 : 0) + (magic == top ? 1 : 0);
 		if (winners > 1)
 		{
-			return CombatStyle.NEUTRAL;
+			// no offence either way: real armour against melee only (steel ring: +24 stab/slash/crush) is melee
+			// gear; a few points (leather gloves, ham boots) stay neutral, the cosmetics threshold
+			boolean meleeTank = melee == top && e.getDstab() + e.getDslash() + e.getDcrush() >= COSMETIC_DEFENCE
+				&& e.getDmagic() <= 0 && e.getDrange() <= 0;
+			return meleeTank ? CombatStyle.MELEE : CombatStyle.NEUTRAL;
 		}
 		return melee == top ? CombatStyle.MELEE : ranged == top ? CombatStyle.RANGED : CombatStyle.MAGIC;
 	}
@@ -326,9 +333,10 @@ public class GearPlanner
 		Set<ItemFacts> statOutclassed = new HashSet<>();
 		for (ItemFacts item : owned)
 		{
-			if (used.contains(item) || item.hasTag("teleport") || Classifier.isAmmo(item)
+			if (used.contains(item) || Classifier.isTeleport(item) || Classifier.isAmmo(item) || Classifier.isElementalStaff(item)
 				|| item.hasTag("spec_weapon") && item.getEquip().getSlot() == Slot.WEAPON
-				|| settings.getPreferredItems().contains(item.getName().toLowerCase(Locale.ROOT)))
+				|| settings.getPreferredItems().contains(item.getName().toLowerCase(Locale.ROOT))
+				|| effectOf(item) != null)
 			{
 				continue;
 			}
@@ -403,7 +411,14 @@ public class GearPlanner
 		for (java.util.Iterator<ItemFacts> it = notOwned.iterator(); it.hasNext(); )
 		{
 			ItemFacts item = it.next();
-			if (settings.getPreferredItems().contains(item.getName().toLowerCase(Locale.ROOT)))
+			if (Classifier.isElementalStaff(item))
+			{
+				reason(item, "Placeholder of an elemental staff");
+				released.add(item);
+				it.remove();
+				continue;
+			}
+			if (settings.getPreferredItems().contains(item.getName().toLowerCase(Locale.ROOT)) || effectOf(item) != null)
 			{
 				continue;
 			}
@@ -438,9 +453,14 @@ public class GearPlanner
 				String stem = SetColumns.stem(item.getName());
 				boolean keptWithSet = stem != null && keptSets.containsKey(stem);
 				String outclassedBy = outReason.get(item);
-				if (item.hasTag("teleport"))
+				if (Classifier.isTeleport(item))
 				{
 					reason(item, "Teleport item that isn't your best " + slotName(item.getEquip().getSlot()));
+					released.add(item);
+				}
+				else if (Classifier.isElementalStaff(item))
+				{
+					reason(item, "Elemental staff that isn't your best " + styleName(style) + " weapon (kept with the other staffs)");
 					released.add(item);
 				}
 				else if (Classifier.isAmmo(item))
@@ -477,7 +497,11 @@ public class GearPlanner
 					{
 						why += "; best is " + top.getName();
 					}
-					if (outclassedBy == null && isProtected(item))
+					if (outclassedBy == null && effectOf(item) != null)
+					{
+						why += "; never outclassed: " + effectOf(item);
+					}
+					else if (outclassedBy == null && isProtected(item))
 					{
 						why += "; never outclassed: " + bossNote(item);
 					}
@@ -588,6 +612,20 @@ public class GearPlanner
 			+ " (e.g. " + String.join(", ", item.getBosses()) + ")";
 	}
 
+	/** Gear worn for its effect rather than its bonuses: never outclassed, whatever its stats. */
+	private static final Map<String, String> EFFECT_GEAR = new java.util.HashMap<>();
+
+	static
+	{
+		EFFECT_GEAR.put("anti-dragon shield", "it blocks dragonfire");
+	}
+
+	/** Why this gear is worn despite its stats, or null for ordinary gear. */
+	static String effectOf(ItemFacts item)
+	{
+		return EFFECT_GEAR.get(item.getName().toLowerCase(Locale.ROOT).replaceAll("\\s*\\(.*\\)$", ""));
+	}
+
 	/** Gear without combat bonuses that's still worn for combat (its effect is the point). */
 	private static final java.util.Set<String> STATLESS_GEAR = new java.util.HashSet<>(java.util.Arrays.asList(
 		"lightbearer"));
@@ -613,7 +651,7 @@ public class GearPlanner
 		{
 			return false; // god / Rada's blessings: prayer bonus in the ammo slot
 		}
-		return e.defenceTotal() < 25 && e.getPrayer() < 2 && e.getStr() <= 0 && e.getRstr() <= 0 && e.getMdmg() <= 0;
+		return e.defenceTotal() < COSMETIC_DEFENCE && e.getPrayer() < 2 && e.getStr() <= 0 && e.getRstr() <= 0 && e.getMdmg() <= 0;
 	}
 
 	/** Offensive power only (no defence / prayer / preference bonus). */

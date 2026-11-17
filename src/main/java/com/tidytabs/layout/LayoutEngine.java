@@ -241,6 +241,10 @@ public final class LayoutEngine
 				return Comparator.comparing((ItemFacts i) -> Classifier.FLETCHING.equals(keys.get(i))).thenComparing(BY_TIER);
 			case CLUE_ITEMS:
 				return Comparator.comparingInt(Classifier::clueTierRank).thenComparing(ItemFacts::getName);
+			case ELEMENTAL_STAFFS:
+				// air, water, earth, fire, then combination staffs; staff, battlestaff, mystic staff per element
+				return Comparator.comparingInt((ItemFacts i) -> Classifier.elementalStaffRank(i.getName()))
+					.thenComparing(ItemFacts::getName);
 			case SAILING:
 				// repair kits, cannonballs, salvage, ship parts, paints, the rest; cheapest (lowest tier) first
 				return Comparator.comparingInt((ItemFacts i) -> Classifier.SAILING_KINDS.indexOf(keys.get(i)))
@@ -329,8 +333,9 @@ public final class LayoutEngine
 
 	/** Built together when they share a tab: currency | graceful | pets columns. */
 	private static final Set<Group> MAIN_COLUMNS = EnumSet.of(Group.CURRENCY, Group.GRACEFUL, Group.PETS);
-	/** Built together as one section per skill. */
-	private static final Set<Group> SKILLING = EnumSet.of(Group.SKILLING_OUTFITS, Group.TOOLS, Group.SKILLING_JEWELLERY);
+	/** Built together as one section per skill (sailing supplies as the sailing section). */
+	private static final Set<Group> SKILLING = EnumSet.of(Group.SKILLING_OUTFITS, Group.TOOLS, Group.SKILLING_JEWELLERY,
+		Group.SAILING);
 
 	/** One tab of the profile: its groups in order, the gear planner's grid where the combat gear goes. */
 	private static Grid buildTab(LayoutProfile.TabSpec tab, Grid gearGrid, List<Block> potions,
@@ -357,7 +362,11 @@ public final class LayoutEngine
 				continue;
 			}
 			List<Block> made = blocksFor(spec, tab, rgb, done, potions, groups, keys, s);
-			if (s.shapedBlocks() && spec.getNewRow() != LayoutProfile.NewRow.DEFAULT && !made.isEmpty())
+			if (s.shapedBlocks() && spec.getNewRow() == LayoutProfile.NewRow.NEVER && !made.isEmpty())
+			{
+				made.get(0).continueRow();
+			}
+			else if (s.shapedBlocks() && spec.getNewRow() != LayoutProfile.NewRow.DEFAULT && !made.isEmpty())
 			{
 				made.get(0).newRow(spec.getNewRow() == LayoutProfile.NewRow.ALWAYS);
 			}
@@ -431,7 +440,12 @@ public final class LayoutEngine
 		{
 			// one section per skill: outfit, tools and skilling wearables together
 			done.addAll(SKILLING);
-			return Collections.singletonList(SkillingTab.build(only(groups, tab, SKILLING), keys, s.getSkillColumns()));
+			Map<Group, List<ItemFacts>> skilling = only(groups, tab, SKILLING);
+			if (skilling.containsKey(Group.SAILING))
+			{
+				skilling.put(Group.SAILING, sorted(groups, Group.SAILING, order(Group.SAILING, keys)));
+			}
+			return Collections.singletonList(SkillingTab.build(skilling, keys, s.getSkillColumns()));
 		}
 		Group[] pair = pair(g);
 		if (pair != null && tab.contains(pair[0]) && tab.contains(pair[1]) && s.pairTiers(tab)
@@ -519,17 +533,19 @@ public final class LayoutEngine
 			return Collections.singletonList(ammo);
 		}
 		int width = RuneRows.WIDTH;
-		List<List<Integer>> runeRows = RuneRows.rows(runeItems, width);
+		List<List<Integer>> runeRows = new ArrayList<>();
+		int firstLoose = RuneRows.rows(runeItems, width, runeRows);
 		if (ammo.isEmpty())
 		{
 			return Collections.singletonList(Block.rows(Group.RUNES.getLabel(), 0x5DADE2, runeRows));
 		}
-		// runes on the right; ammo fills the columns left of them, then carries on full width below
-		int left = Grid.COLUMNS - width;
+		// runes on the right; ammo fills the columns left of them, then carries on full width below.
+		// The loose row (body rune, second pouch) sits at the right edge, so the ammo also gets the cells beside it.
 		List<List<Integer>> padded = new ArrayList<>();
 		List<int[]> free = new ArrayList<>();
 		for (int r = 0; r < runeRows.size(); r++)
 		{
+			int left = Grid.COLUMNS - (r >= firstLoose ? runeRows.get(r).size() : width);
 			List<Integer> row = new ArrayList<>(Collections.nCopies(left, (Integer) null));
 			row.addAll(runeRows.get(r));
 			padded.add(row);

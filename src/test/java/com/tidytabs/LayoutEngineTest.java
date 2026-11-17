@@ -406,6 +406,112 @@ public class LayoutEngineTest
 	}
 
 	@Test
+	public void planksCarryOnBehindLogs()
+	{
+		List<ItemFacts> bank = facts("Logs", "Oak logs", "Willow logs", "Plank", "Oak plank", "Bronze nails", "Coal");
+		TabLayout t = LayoutEngine.plan(bank, LayoutSettings.builder().build()).getTabs().get(0);
+		print(t);
+		assertEquals(t.getCells().get(3) + 0, idOf("Plank"));
+		assertEquals(t.getCells().get(5) + 0, idOf("Bronze nails"));
+	}
+
+	@Test
+	public void elementalStaffsStayTogether()
+	{
+		List<ItemFacts> bank = facts("Staff of water", "Fire battlestaff", "Mystic mud staff", "Air battlestaff",
+			"Staff of earth", "Abyssal whip", "Air rune");
+		LayoutEngine.Plan plan = LayoutEngine.plan(bank, LayoutSettings.builder().build());
+		TabLayout supplies = plan.tab(2);
+		assertNotNull(supplies);
+		print(supplies);
+		// air, water, earth, fire: one row in element order, right under the runes
+		List<Integer> cells = supplies.getCells();
+		int first = cells.indexOf(idOf("Air battlestaff"));
+		assertTrue(first > 0);
+		String[] order = {"Air battlestaff", "Staff of water", "Staff of earth", "Fire battlestaff"};
+		for (int i = 0; i < order.length; i++)
+		{
+			assertEquals(order[i], first + i, cells.indexOf(idOf(order[i])));
+		}
+		// the best magic weapon stays in the gear tab, even when it's an elemental staff
+		assertTrue(plan.getReasons().get(idOf("Mystic mud staff")).startsWith("Best magic weapon"));
+	}
+
+	@Test
+	public void dramenStaffIsATeleport()
+	{
+		List<ItemFacts> bank = facts("Dramen staff", "Abyssal whip", "Ectophial");
+		LayoutEngine.Plan plan = LayoutEngine.plan(bank, LayoutSettings.builder().build());
+		TabLayout teleports = null;
+		for (TabLayout t : plan.getTabs())
+		{
+			if (t.getTitle().startsWith("Teleports"))
+			{
+				teleports = t;
+			}
+		}
+		assertNotNull(teleports);
+		assertTrue(teleports.getCells().contains(idOf("Dramen staff")));
+	}
+
+	@Test
+	public void sandIsCraftingAndClockworkIsHunter()
+	{
+		LayoutSettings s = LayoutSettings.builder().build();
+		List<ItemFacts> bank = facts("Bucket of sand", "Soda ash", "Clockwork");
+		assertEquals(com.tidytabs.layout.Classifier.Group.CRAFTING, com.tidytabs.layout.Classifier.classify(bank.get(0), s).getGroup());
+		assertEquals(com.tidytabs.layout.Classifier.Group.CRAFTING, com.tidytabs.layout.Classifier.classify(bank.get(1), s).getGroup());
+		com.tidytabs.layout.Classifier.Placement clockwork = com.tidytabs.layout.Classifier.classify(bank.get(2), s);
+		assertEquals(com.tidytabs.layout.Classifier.Group.TOOLS, clockwork.getGroup());
+		assertEquals("hunter", clockwork.getKey());
+	}
+
+	@Test
+	public void antiDragonShieldStaysGear()
+	{
+		List<ItemFacts> bank = facts("Anti-dragon shield", "Rune kiteshield", "Abyssal whip");
+		LayoutEngine.Plan plan = LayoutEngine.plan(bank, LayoutSettings.builder().build());
+		String why = plan.getReasons().get(idOf("Anti-dragon shield"));
+		assertTrue(why, why.contains("never outclassed: it blocks dragonfire"));
+	}
+
+	@Test
+	public void herbloreToolsFollowGrimyHerbs()
+	{
+		List<ItemFacts> bank = facts("Grimy guam leaf", "Grimy ranarr weed", "Guam leaf", "Pestle and mortar",
+			"Amulet of chemistry");
+		TabLayout t = LayoutEngine.plan(bank, LayoutSettings.builder().build()).getTabs().get(0);
+		print(t);
+		assertTrue(t.getTitle(), t.getTitle().startsWith("Herblore"));
+		java.util.Set<Integer> tools = new java.util.HashSet<>(Arrays.asList(t.getCells().get(2), t.getCells().get(3)));
+		assertEquals(new java.util.HashSet<>(Arrays.asList(idOf("Pestle and mortar"), idOf("Amulet of chemistry"))), tools);
+	}
+
+	@Test
+	public void bodyRuneSitsRightWithAmmoBeside()
+	{
+		List<ItemFacts> bank = facts("Air rune", "Water rune", "Earth rune", "Fire rune", "Law rune", "Body rune",
+			"Bronze arrow", "Iron arrow", "Steel arrow", "Mithril arrow", "Adamant arrow", "Rune arrow", "Bronze dart",
+			"Iron dart");
+		TabLayout t = LayoutEngine.plan(bank, LayoutSettings.builder().build()).getTabs().get(0);
+		print(t);
+		// rows: elementals, law, body; 6 ammo fill the left 3 columns, the other 2 go beside the body rune
+		assertEquals(t.getCells().get(23) + 0, idOf("Body rune"));
+		assertTrue(t.getCells().get(16) != null && t.getCells().get(17) != null);
+	}
+
+	@Test
+	public void meleeOnlyDefenceIsMeleeGear()
+	{
+		List<ItemFacts> bank = facts("Steel ring", "Beacon ring", "Ring of recoil", "Abyssal whip");
+		LayoutEngine.Plan plan = LayoutEngine.plan(bank, LayoutSettings.builder().build());
+		String why = plan.getReasons().get(idOf("Steel ring"));
+		assertTrue(why, why.startsWith("Best melee ring"));
+		assertEquals(com.tidytabs.model.CombatStyle.MAGIC, com.tidytabs.layout.GearPlanner.styleOf(bank.get(1)));
+		assertEquals(com.tidytabs.model.CombatStyle.NEUTRAL, com.tidytabs.layout.GearPlanner.styleOf(bank.get(2)));
+	}
+
+	@Test
 	public void sharedTabMergesKinds()
 	{
 		java.util.Map<com.tidytabs.model.TabKind, Integer> numbers = new java.util.EnumMap<>(com.tidytabs.model.TabKind.class);
