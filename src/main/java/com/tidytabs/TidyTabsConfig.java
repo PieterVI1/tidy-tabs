@@ -187,6 +187,28 @@ public interface TidyTabsConfig extends Config
 		return 5000;
 	}
 
+	enum HouseHints
+	{
+		/** Only on ironman accounts (they can't sell costumes and event items). */
+		IRONMAN,
+		ALWAYS,
+		NEVER;
+
+		@Override
+		public String toString()
+		{
+			return this == IRONMAN ? "Ironman only" : this == ALWAYS ? "Always" : "Never";
+		}
+	}
+
+	@ConfigItem(keyName = "houseStorageHints", name = "Fits in your house", position = 4, section = layoutSection,
+		description = "Costumes, toys and clue rewards that costume room furniture can hold (with your Construction "
+			+ "level, read when you press Analyze bank) go to a 'Fits in your house' section in Capes & cosmetics")
+	default HouseHints houseStorageHints()
+	{
+		return HouseHints.IRONMAN;
+	}
+
 	// ---------------------------------------------------------------- guide
 
 	@ConfigItem(keyName = "debugTooltips", name = "Debug details in tooltips", position = 0, section = guideSection,

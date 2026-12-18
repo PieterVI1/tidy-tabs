@@ -161,6 +161,55 @@ def boss_gear(top_tiers=2):
     return {k: (v[0], v[1], sorted(v[2]) or sorted(v[3])) for k, v in counts.items()}
 
 
+def item_quests(value):
+    """Quest names from an infobox "quest" field ("[[Lost City]],<br>[[Recipe for Disaster]]"); [] for No/Yes.
+    Sub-quest pages ("Recipe for Disaster/Freeing Evil Dave") count as the whole quest."""
+    out = set()
+    for link in LINK.findall(str(value or "")):
+        name = link.split("/", 1)[0].strip()
+        if name and not name.startswith(("File:", "Category:")):
+            out.add(name)
+    return sorted(out)
+
+
+# costume room furniture space page -> storage code (the plugin knows each code's Construction level)
+HOUSE_PAGES = {
+    "Armour case space": "ac",
+    "Cape rack space": "cr",
+    "Fancy dress box space": "fd",
+    "Magic wardrobe space": "mw",
+    "Toy box space": "tb",
+    "Treasure chest space": "tc",
+}
+# treasure chest sections -> code: oak chest (beginner, easy), teak (medium), mahogany (hard, elite, master)
+CHEST_TIERS = {"beginner": "tc1", "easy": "tc1", "medium": "tc2", "hard": "tc3", "elite": "tc3", "master": "tc3"}
+PLINK = re.compile(r"\{\{\s*[Pp]link[pt]?\s*\|\s*([^|}]+)")
+
+
+def house_storage():
+    """item page / name -> costume room storage code ("ac", "tc2", ...), from the furniture space pages."""
+    out = {}
+    for page, code in HOUSE_PAGES.items():
+        text = get({"action": "parse", "page": page, "prop": "wikitext"})["parse"]["wikitext"]["*"]
+        start = text.find("<onlyinclude>")
+        end = text.find("</onlyinclude>", start)
+        if start >= 0:
+            text = text[start:end if end >= 0 else len(text)]
+        section = code
+        for line in text.split("\n"):
+            head = re.match(r"^=+\s*([^=]+?)\s*=+\s*$", line)
+            if head and code == "tc":
+                section = CHEST_TIERS.get(head.group(1).lower())  # None for "Not storeable"
+                continue
+            if section is None or section == "tc":
+                continue
+            for name in PLINK.findall(line):
+                out.setdefault(name.strip(), section)
+        print(f"  {page}: {sum(1 for v in out.values() if v.startswith(code))} items")
+        time.sleep(0.3)
+    return out
+
+
 def herblore_recipes():
     """[{"o": output item name, "m": [material names], "l": level}], one per output, bulk variants skipped."""
     rows = []
@@ -197,7 +246,7 @@ def herblore_recipes():
 
 def main():
     print("Fetching infobox_item ...")
-    items = bucket("infobox_item", ["page_name", "item_name", "item_id", "high_alchemy_value", "tradeable"])
+    items = bucket("infobox_item", ["page_name", "item_name", "item_id", "high_alchemy_value", "tradeable", "quest"])
     print("Fetching infobox_bonuses ...")
     bonus_fields = ["page_name", "page_name_sub", "equipment_slot", "combat_style", "weapon_attack_speed",
                     "stab_attack_bonus", "slash_attack_bonus", "crush_attack_bonus", "magic_attack_bonus",
@@ -227,6 +276,9 @@ def main():
     print("Fetching boss setups ...")
     boss_pages = boss_gear()
     print(f"  {len(boss_pages)} items are a top or second pick in wiki boss setups")
+
+    print("Fetching house (costume room) storage ...")
+    house = house_storage()
 
     # equipment per page (first version wins when no sub-page match)
     equip_by_page = {}
@@ -270,6 +322,12 @@ def main():
                 # Bucket BOOLEAN fields: key present (value "") = true, key absent = false
                 if "tradeable" in it:
                     entry["tr"] = 1
+                quests = item_quests(it.get("quest"))
+                if quests:
+                    entry["q"] = quests        # quests the item is used in (wiki "quest" field)
+                store = house.get(entry["n"]) or house.get(page)
+                if store:
+                    entry["h"] = store             # costume room furniture that stores it
                 tags = sorted(page_tags.get(page, ()))
                 if tags:
                     entry["t"] = tags

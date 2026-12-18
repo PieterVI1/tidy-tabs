@@ -56,7 +56,8 @@ public class LayoutPreview
 				for (com.tidytabs.layout.SkillColumns skills : com.tidytabs.layout.SkillColumns.values())
 				{
 					LayoutSettings s = LayoutSettings.builder().recipes(db.getRecipes()).mainAccount(d.main)
-						.fillerMode(mode).potionLayout(potions).skillColumns(skills).build();
+						.fillerMode(mode).potionLayout(potions).skillColumns(skills)
+						.houseStorageLevel(d.main ? 0 : d.construction).build();
 					LayoutEngine.Plan plan = LayoutEngine.plan(d.facts, s);
 					int planned = plan.getTabs().stream().mapToInt(TabLayout::fillerCount).sum();
 					boolean fits = d.capacity <= 0 || snap.size() + planned - haveFillers <= d.capacity;

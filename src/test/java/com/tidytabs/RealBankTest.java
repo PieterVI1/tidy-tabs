@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -28,18 +29,20 @@ public class RealBankTest
 {
 	static final int FILLER = 20594;
 
-	static class Dump
+	public static class Dump
 	{
-		String name;
-		int[] tabSizes = new int[9];
+		public String name;
+		public int[] tabSizes = new int[9];
 		boolean swap = true;
 		int capacity = -1;
-		boolean main = true;
-		List<Integer> ids = new ArrayList<>();
-		List<ItemFacts> facts = new ArrayList<>();
+		public boolean main = true;
+		/** Construction level for house storage hints, 0 = off; CONSTRUCTION env var for older dumps. */
+		int construction = Integer.parseInt(System.getenv().getOrDefault("CONSTRUCTION", "0"));
+		public List<Integer> ids = new ArrayList<>();
+		public List<ItemFacts> facts = new ArrayList<>();
 	}
 
-	static Dump load(File file, ItemDatabase db) throws IOException
+	public static Dump load(File file, ItemDatabase db) throws IOException
 	{
 		Dump d = new Dump();
 		d.name = file.getName();
@@ -68,6 +71,9 @@ public class RealBankTest
 				case "main":
 					d.main = Boolean.parseBoolean(p[1]);
 					continue;
+				case "construction":
+					d.construction = Math.max(d.construction, Integer.parseInt(p[1]));
+					continue;
 				default:
 					break;
 			}
@@ -81,6 +87,7 @@ public class RealBankTest
 			int ha = Integer.parseInt(p[8]);
 			String name = p.length > 9 ? p[9] : "item " + id;
 			d.ids.add(id);
+			LayoutEngineTest.names.put(id, name);
 			if (canonical == FILLER)
 			{
 				d.facts.add(ItemFacts.builder().id(id).canonicalId(canonical).name("Bank filler").filler(true).build());
@@ -120,9 +127,12 @@ public class RealBankTest
 			// same choice as the plugin's Auto mode: tidiest layout whose extra fillers fit in the free space
 			LayoutEngine.Plan plan = null;
 			FillerMode used = null;
-			for (FillerMode mode : FillerMode.values())
+			// FILLER_MODE=BALANCED env var: plan in that mode instead of the Auto choice
+			String forced = System.getenv("FILLER_MODE");
+			for (FillerMode mode : forced != null ? new FillerMode[]{FillerMode.valueOf(forced)} : FillerMode.values())
 			{
-				LayoutSettings s = LayoutSettings.builder().recipes(db.getRecipes()).mainAccount(d.main).fillerMode(mode).build();
+				LayoutSettings s = LayoutSettings.builder().recipes(db.getRecipes()).mainAccount(d.main).fillerMode(mode)
+					.houseStorageLevel(d.main ? 0 : d.construction).build();
 				plan = LayoutEngine.plan(d.facts, s);
 				used = mode;
 				int planned = plan.getTabs().stream().mapToInt(TabLayout::fillerCount).sum();
@@ -137,9 +147,97 @@ public class RealBankTest
 			{
 				LayoutEngineTest.print(t);
 			}
+			// EXPLAIN=yak-hide;ironman env var: reasons and debug lines for items whose name contains one of these
+			String explain = System.getenv().getOrDefault("EXPLAIN", "");
+			if (!explain.isEmpty())
+			{
+				for (ItemFacts f : d.facts)
+				{
+					for (String q : explain.toLowerCase().split(";"))
+					{
+						if (f.getName().toLowerCase().contains(q))
+						{
+							System.out.println("  ? " + f.getName() + " [" + f.getId() + "] tab " + plan.getTabOfItem().get(f.getId())
+								+ ": " + plan.getReasons().get(f.getId()) + " | tags " + f.getTags()
+								+ (plan.getDebug().containsKey(f.getId()) ? "\n      " + plan.getDebug().get(f.getId()).replace("\n", "\n      ") : ""));
+							break;
+						}
+					}
+				}
+			}
 			GuideStep step = MoveGuide.next(snap, plan, FILLER, d.swap);
 			System.out.println("Misplaced now: " + MoveGuide.countMisplaced(snap, plan, FILLER) + ", first step: " + step.getType());
 			assertTrue(plan.getTabs().size() > 0);
+		}
+	}
+
+	private static String name(Dump d, Integer id)
+	{
+		if (id == null || id < 0)
+		{
+			return String.valueOf(id);
+		}
+		for (ItemFacts f : d.facts)
+		{
+			if (f.getId() == id)
+			{
+				return f.getName() + " [" + id + "]";
+			}
+		}
+		return String.valueOf(id);
+	}
+
+	/** The guide re-plans after every drag: a plan that follows the bank order can send it in circles. */
+	@Test
+	public void planIgnoresBankOrder() throws Exception
+	{
+		File[] files = new File("bankdumps").listFiles((x, n) -> n.endsWith(".tsv") || n.endsWith(".txt"));
+		if (files == null)
+		{
+			return;
+		}
+		ItemDatabase db = ItemDatabase.load(new com.google.gson.Gson());
+		LayoutEngineTest.db = db;
+		for (File file : files)
+		{
+			Dump d = load(file, db);
+			for (FillerMode mode : FillerMode.values())
+			{
+				LayoutSettings s = LayoutSettings.builder().recipes(db.getRecipes()).mainAccount(d.main).fillerMode(mode)
+					.houseStorageLevel(d.main ? 0 : d.construction).build();
+				LayoutEngine.Plan pa = LayoutEngine.plan(d.facts, s);
+				List<TabLayout> a = pa.getTabs();
+				for (long seed = 1; seed <= 3; seed++)
+				{
+					List<ItemFacts> shuffled = new java.util.ArrayList<>(d.facts);
+					java.util.Collections.shuffle(shuffled, new java.util.Random(seed));
+					LayoutEngine.Plan pb = LayoutEngine.plan(shuffled, s);
+					List<TabLayout> b = pb.getTabs();
+					assertEquals(d.name + " " + mode, a.size(), b.size());
+					for (int t = 0; t < a.size(); t++)
+					{
+						List<Integer> x = a.get(t).getCells();
+						List<Integer> y = b.get(t).getCells();
+						for (int i = 0; i < Math.min(x.size(), y.size()); i++)
+						{
+							if (!java.util.Objects.equals(x.get(i), y.get(i)))
+							{
+								System.out.println("--- in bank order");
+								LayoutEngineTest.print(a.get(t));
+								System.out.println("--- shuffled");
+								LayoutEngineTest.print(b.get(t));
+								for (Integer id : new Integer[]{x.get(i), y.get(i)})
+								{
+									System.out.println(name(d, id) + ": " + pa.getReasons().get(id) + "  /  " + pb.getReasons().get(id));
+								}
+								throw new AssertionError(d.name + " " + mode + " tab " + a.get(t).getTitle() + " slot " + i
+									+ ": " + name(d, x.get(i)) + " vs " + name(d, y.get(i)));
+							}
+						}
+						assertEquals(d.name + " " + mode + " tab " + a.get(t).getTitle() + " size", x.size(), y.size());
+					}
+				}
+			}
 		}
 	}
 

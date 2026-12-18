@@ -5,6 +5,8 @@ import com.tidytabs.data.ItemDatabase;
 import com.tidytabs.guide.BankSnapshot;
 import com.tidytabs.guide.GuideStep;
 import com.tidytabs.guide.MoveGuide;
+import com.tidytabs.layout.Classifier;
+import com.tidytabs.layout.FillerMode;
 import com.tidytabs.layout.LayoutEngine;
 import com.tidytabs.layout.LayoutSettings;
 import com.tidytabs.layout.TabLayout;
@@ -89,11 +91,19 @@ public class LayoutEngineTest
 		throw new AssertionError(name);
 	}
 
+	/** Names from bank dumps (placeholder ids aren't in the item database). */
+	public static final java.util.Map<Integer, String> names = new java.util.HashMap<>();
+
 	public static String nameOf(int id)
 	{
 		if (id == TabLayout.FILLER || id == FILLER)
 		{
 			return "·";
+		}
+		String dumped = names.get(id);
+		if (dumped != null)
+		{
+			return dumped;
 		}
 		ItemDatabase.Record r = db.get(id);
 		return r == null ? "#" + id : r.n;
@@ -210,6 +220,52 @@ public class LayoutEngineTest
 			assertTrue(steps2 < 500);
 		}
 		System.out.println("New item 'Ghrazi rapier' handled in " + steps2 + " drags");
+	}
+
+	@Test
+	public void guideCanDoOneTabAtATime()
+	{
+		List<ItemFacts> bank = facts(BANK);
+		LayoutEngine.Plan plan = LayoutEngine.plan(bank, LayoutSettings.builder().build());
+		SimBank sim = new SimBank();
+		for (ItemFacts f : bank)
+		{
+			sim.main.add(f.getId());
+		}
+		for (int tab = 1; tab <= 2; tab++)
+		{
+			int steps = 0;
+			while (true)
+			{
+				GuideStep step = MoveGuide.next(sim.snapshot(), plan, FILLER, true, true, 0, tab);
+				if (step.getType() == GuideStep.Type.DONE)
+				{
+					break;
+				}
+				if (step.getType() == GuideStep.Type.NEED_FILLERS)
+				{
+					sim.main.add(FILLER);
+					continue;
+				}
+				assertTrue(step.getType() != GuideStep.Type.REORDER_TAB);
+				sim.apply(step);
+				assertTrue("guide does not converge", ++steps < 3000);
+			}
+			System.out.println("Tab " + tab + " alone: " + steps + " drags");
+		}
+		// both tabs match the plan; tab 1 wasn't disturbed while doing tab 2
+		BankSnapshot snap = sim.snapshot();
+		for (int tab = 1; tab <= 2; tab++)
+		{
+			TabLayout t = plan.tab(tab);
+			int start = snap.tabStart(tab);
+			assertEquals(t.getCells().size(), snap.tabSize(tab));
+			for (int i = 0; i < t.getCells().size(); i++)
+			{
+				int want = t.getCells().get(i);
+				assertEquals(want == TabLayout.FILLER ? FILLER : want, snap.idAt(start + i));
+			}
+		}
 	}
 
 	/** Minimal bank model with OSRS swap-mode drag semantics. */
@@ -435,6 +491,229 @@ public class LayoutEngineTest
 		}
 		// the best magic weapon stays in the gear tab, even when it's an elemental staff
 		assertTrue(plan.getReasons().get(idOf("Mystic mud staff")).startsWith("Best magic weapon"));
+	}
+
+	@Test
+	public void finishedQuestItemsAreFlagged()
+	{
+		List<ItemFacts> bank = facts("Dramen branch", "Druid pouch", "Rat pole");
+		com.tidytabs.layout.Classifier.Group done = com.tidytabs.layout.Classifier.Group.QUEST_DONE;
+		java.util.Set<String> finished = new java.util.HashSet<>(Arrays.asList("lost city", "recipe for disaster",
+			"nature spirit", "in search of the myreque", "while guthix sleeps"));
+		LayoutSettings s = LayoutSettings.builder().finishedQuests(finished).build();
+		assertEquals(done, com.tidytabs.layout.Classifier.classify(bank.get(0), s).getGroup());
+		// still used after its quests (ghasts)
+		assertTrue(done != com.tidytabs.layout.Classifier.classify(bank.get(1), s).getGroup());
+		// Ratcatchers not finished
+		assertTrue(done != com.tidytabs.layout.Classifier.classify(bank.get(2), s).getGroup());
+		// only one of the dramen branch's two quests done: still a quest item
+		LayoutSettings partly = LayoutSettings.builder().finishedQuests(java.util.Collections.singleton("lost city")).build();
+		assertTrue(done != com.tidytabs.layout.Classifier.classify(bank.get(0), partly).getGroup());
+		// unknown quest progress (preview, tests): nothing is flagged
+		assertTrue(done != com.tidytabs.layout.Classifier.classify(bank.get(0), LayoutSettings.builder().build()).getGroup());
+		String why = LayoutEngine.plan(bank, s).getReasons().get(idOf("Dramen branch"));
+		assertTrue(why, why.contains("Lost City, Recipe for Disaster"));
+	}
+
+	/** Title of the planned tab that holds the item, null when it isn't placed. */
+	private static String tabTitleOf(LayoutEngine.Plan plan, String name)
+	{
+		int id = idOf(name);
+		for (TabLayout t : plan.getTabs())
+		{
+			if (t.getCells().contains(id))
+			{
+				return t.getTitle();
+			}
+		}
+		return null;
+	}
+
+	@Test
+	public void itemsTheWikiFilesOddlyGoWhereTheyAreUsed()
+	{
+		String[][] expected = {
+			// the wiki's food tag: crafting materials, farming produce, herblore secondaries
+			{"Clay", "Resources"}, {"Seaweed", "Resources"}, {"Bucket of water", "Resources"},
+			{"Potato", "Herblore & farming"}, {"Jangerberries", "Herblore & farming"},
+			{"Vial of water", "Herblore & farming"}, {"Coconut milk", "Herblore & farming"},
+			// tools without the wiki's tool tag
+			{"Coal bag", "Skilling"}, {"Fish barrel", "Skilling"}, {"Herb sack", "Herblore & farming"},
+			{"Supercompost", "Skilling"}, {"Compost potion(4)", "Skilling"},
+			// diary items of every tier, and teleport scrolls
+			{"Kandarin headgear 1", "Teleports"}, {"Karamja gloves 2", "Teleports"}, {"Pest control teleport", "Teleports"},
+			// spent like currency
+			{"Ecto-token", "Main tab"},
+			// unenchanted jewellery is a crafting product, ring of recoil is combat gear
+			{"Gold ring", "Resources"}, {"Ring of recoil", "Gear"},
+			// the yellow spice is a quest item like the other spices, not slayer gear
+			{"Yellow spice (4)", "Loot & misc"},
+			{"Saturated heart", "Supplies"}, {"Bones to peaches", "Supplies"},
+			// better gear for those slots, so the diary items aren't best in slot
+			{"Helm of Neitiznot", "Gear"}, {"Barrows gloves", "Gear"},
+		};
+		String[] names = new String[expected.length];
+		for (int i = 0; i < expected.length; i++)
+		{
+			names[i] = expected[i][0];
+		}
+		LayoutEngine.Plan plan = LayoutEngine.plan(facts(names), LayoutSettings.builder().build());
+		for (String[] e : expected)
+		{
+			String tab = tabTitleOf(plan, e[0]);
+			assertTrue(e[0] + " is in " + tab + ": " + plan.getReasons().get(idOf(e[0])), tab != null && tab.startsWith(e[1]));
+		}
+	}
+
+	@Test
+	public void costumesThatFitInTheHouseAreFlagged()
+	{
+		List<ItemFacts> bank = facts("Zombie shirt", "Bunny ears", "Bob's black shirt", "Abyssal whip", "Coins");
+		java.util.function.Function<Integer, LayoutEngine.Plan> planAt = level ->
+			LayoutEngine.plan(bank, LayoutSettings.builder().houseStorageLevel(level).build());
+		java.util.function.BiFunction<LayoutEngine.Plan, String, Boolean> inHouse = (plan, name) ->
+			plan.getReasons().get(idOf(name)).startsWith("Fits in your house");
+
+		// no costume room yet (or hints off): nothing moves
+		assertTrue(!inHouse.apply(planAt.apply(0), "Zombie shirt"));
+		assertTrue(!inHouse.apply(planAt.apply(41), "Zombie shirt"));
+		// fancy dress box at 44, toy box at 50, oak treasure chest (easy clue rewards) at 48
+		LayoutEngine.Plan at45 = planAt.apply(45);
+		assertTrue(inHouse.apply(at45, "Zombie shirt"));
+		assertTrue(!inHouse.apply(at45, "Bunny ears"));
+		assertTrue(!inHouse.apply(at45, "Bob's black shirt"));
+		LayoutEngine.Plan at50 = planAt.apply(50);
+		assertTrue(inHouse.apply(at50, "Bunny ears"));
+		assertTrue(inHouse.apply(at50, "Bob's black shirt"));
+		assertTrue(at50.getReasons().get(idOf("Zombie shirt")).contains("fancy dress box"));
+		// gear in use never goes
+		assertTrue(!inHouse.apply(at50, "Abyssal whip"));
+	}
+
+	@Test
+	public void outgrownUntradeableArmourIsCosmetic()
+	{
+		List<ItemFacts> bank = facts("Helm of Neitiznot", "Ironman helm", "Amulet of power", "Salve amulet",
+			"Clueless scroll", "Abyssal whip");
+		LayoutEngine.Plan plan = LayoutEngine.plan(bank, LayoutSettings.builder().build());
+		assertTrue(tabTitleOf(plan, "Ironman helm").startsWith("Capes"));
+		assertTrue(tabTitleOf(plan, "Clueless scroll").startsWith("Capes"));
+		// worn for its effect, whatever its stats
+		assertTrue(tabTitleOf(plan, "Salve amulet").startsWith("Gear"));
+	}
+
+	@Test
+	public void membersSuffixIsIgnored()
+	{
+		List<ItemFacts> bank = new ArrayList<>();
+		for (ItemFacts f : facts("Pyromancer garb", "Grimy guam leaf"))
+		{
+			bank.add(f.toBuilder().name(f.getName() + " (Members)").build());
+		}
+		LayoutEngine.Plan plan = LayoutEngine.plan(bank, LayoutSettings.builder().build());
+		assertTrue(tabTitleOf(plan, "Pyromancer garb").startsWith("Skilling"));
+	}
+
+	@Test
+	public void guideHandlesTwoStacksOfTheSameItem()
+	{
+		// charged items like quetzal whistles don't stack: two bank slots with the same id
+		int w = 29271;
+		int x = 995;
+		TabLayout tab = new TabLayout(1, "Teleports", Arrays.asList(w, w, x), Arrays.asList(-1, -1, -1),
+			new ArrayList<>());
+		LayoutEngine.Plan plan = new LayoutEngine.Plan(Arrays.asList(tab), new java.util.HashMap<>(),
+			new java.util.HashMap<>(), new java.util.HashMap<>());
+		BankSnapshot bank = new BankSnapshot(new int[]{x, w, w}, new int[]{3});
+		for (int n = 0; ; n++)
+		{
+			assertTrue("guide does not converge", n < 10);
+			GuideStep step = MoveGuide.next(bank, plan, FILLER, true);
+			if (step.getType() == GuideStep.Type.DONE)
+			{
+				break;
+			}
+			assertEquals(GuideStep.Type.DRAG_IN_TAB, step.getType());
+			bank = bank.swapped(step.getSourceIndex(), step.getTargetIndex());
+		}
+	}
+
+	@Test
+	public void hunterLootAndFletchingSpool()
+	{
+		LayoutSettings s = LayoutSettings.builder().build();
+		List<ItemFacts> items = facts("Wyrmscraig goat fur", "Wyrmscraig goat hoof", "Kyatt fur", "Bear fur",
+			"Bow string spool");
+		Classifier.Group[] want = {Classifier.Group.HUNTER, Classifier.Group.HUNTER, Classifier.Group.HUNTER,
+			Classifier.Group.HIDES, Classifier.Group.TOOLS};
+		for (int i = 0; i < want.length; i++)
+		{
+			assertEquals(items.get(i).getName(), want[i], Classifier.classify(items.get(i), s).getGroup());
+		}
+		assertEquals("fletching", Classifier.classify(items.get(4), s).getKey());
+		for (ItemFacts kit : facts("Hunter kit", "Huntsman's kit", "Insect net"))
+		{
+			assertEquals(kit.getName(), Classifier.Group.TOOLS, Classifier.classify(kit, s).getGroup());
+			assertEquals(kit.getName(), "hunter", Classifier.classify(kit, s).getKey());
+		}
+		for (ItemFacts tool : facts("Jeweller's chisel", "Chisel"))
+		{
+			assertEquals(tool.getName(), Classifier.Group.TOOLS, Classifier.classify(tool, s).getGroup());
+			assertEquals(tool.getName(), "crafting", Classifier.classify(tool, s).getKey());
+		}
+		Object[][] recent = {
+			{"Gem tote", Classifier.Group.TOOLS, "mining"}, {"Shark lure", Classifier.Group.TOOLS, "fishing"},
+			{"Makeshift spear", Classifier.Group.TOOLS, "hunter"}, {"Bottomless milk bucket", Classifier.Group.TOOLS, "cooking"},
+			{"Reagent pouch", Classifier.Group.HERBLORE_TOOLS, "herblore"}, {"Mox paste", Classifier.Group.SECONDARIES, null},
+			{"Kebbity tuft", Classifier.Group.HUNTER, null}, {"Atlatl dart tips", Classifier.Group.CRAFTING, "fletching"},
+			{"Bolt of canvas", Classifier.Group.CRAFTING, null}, {"Camphor seedling (w)", Classifier.Group.SAPLINGS, null},
+			{"Bottle of headless unicornman's heady beer", Classifier.Group.FOOD, null},
+		};
+		for (Object[] r : recent)
+		{
+			Classifier.Placement p = Classifier.classify(facts((String) r[0]).get(0), s);
+			assertEquals((String) r[0], r[1], p.getGroup());
+			if (r[2] != null)
+			{
+				assertEquals((String) r[0], r[2], p.getKey());
+			}
+		}
+		for (ItemFacts bag : facts("Gem bag", "Open gem bag"))
+		{
+			assertEquals(bag.getName(), "mining", Classifier.classify(bag, s).getKey()); // you fill it while mining
+		}
+	}
+
+	@Test
+	public void planDoesNotDependOnBankOrder()
+	{
+		// platelegs and plateskirt compete for the rune set's legs cell: moving one must not hand the cell to the other
+		List<ItemFacts> bank = facts("Rune full helm", "Rune platebody", "Rune platelegs", "Rune plateskirt",
+			"Rune boots", "Rune kiteshield", "Adamant platebody", "Adamant platelegs", "Adamant full helm");
+		List<ItemFacts> reversed = new ArrayList<>(bank);
+		java.util.Collections.reverse(reversed);
+		for (FillerMode mode : FillerMode.values())
+		{
+			LayoutSettings s = LayoutSettings.builder().fillerMode(mode).build();
+			List<TabLayout> a = LayoutEngine.plan(bank, s).getTabs();
+			List<TabLayout> b = LayoutEngine.plan(reversed, s).getTabs();
+			assertEquals(a.size(), b.size());
+			for (int t = 0; t < a.size(); t++)
+			{
+				assertEquals(mode + " tab " + a.get(t).getTitle(), a.get(t).getCells(), b.get(t).getCells());
+			}
+		}
+	}
+
+	@Test
+	public void smallGroupsShareARow()
+	{
+		// two tablets and two teleport scrolls: one row, the scrolls in the right half
+		List<ItemFacts> bank = facts("Varrock teleport", "Teleport to house", "Pest control teleport", "Zul-andra teleport");
+		LayoutEngine.Plan plan = LayoutEngine.plan(bank, LayoutSettings.builder().fillerMode(FillerMode.ALIGNED).build());
+		TabLayout tele = plan.getTabs().get(0);
+		assertEquals(idOf("Pest control teleport"), (int) tele.getCells().get(4));
+		assertTrue(tele.getCells().size() <= 8); // one row
 	}
 
 	@Test

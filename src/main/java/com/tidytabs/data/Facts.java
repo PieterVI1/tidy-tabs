@@ -47,6 +47,8 @@ public final class Facts
 			.bossSetups(rec.bc)
 			.bossSecond(rec.b2)
 			.bosses(rec.bosses())
+			.quests(rec.quests())
+			.houseStorage(rec.h)
 			.build();
 	}
 }

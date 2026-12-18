@@ -19,6 +19,7 @@ import com.google.inject.Provides;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,6 +35,9 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.Quest;
+import net.runelite.api.QuestState;
+import net.runelite.api.Skill;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.events.WidgetClosed;
@@ -57,10 +61,10 @@ import net.runelite.client.util.ImageUtil;
 @Slf4j
 @PluginDescriptor(
 	name = "Tidy Tabs",
-	description = "Plans clean bank tab layouts and walks you through the moves, bank fillers included",
-	tags = {"bank", "organizer", "organiser", "layout", "tabs", "filler", "gear"}
+	description = "Plans tidy bank tabs and walks you through every drag, bank fillers included",
+	tags = {"bank", "organizer", "organiser", "layout", "tabs", "filler", "gear", "sort", "tidy"}
 )
-public class TidyTabsPlugin extends Plugin
+public class TidyTabsPlugin extends Plugin implements TidyTabsPanel.Host
 {
 	static final int FILLER = ItemID.BANK_FILLER;
 
@@ -133,11 +137,18 @@ public class TidyTabsPlugin extends Plugin
 	private volatile int misplaced;
 	@Getter
 	private volatile boolean guideActive;
+	/** Planned tab the guide works on, or {@link MoveGuide#ALL_TABS}. */
+	@Getter
+	private volatile int guideTab = MoveGuide.ALL_TABS;
 	/** Bank item id -> facts from the last refresh (for names in the panel/overlay). */
 	@Getter
 	private volatile Map<Integer, ItemFacts> facts = new HashMap<>();
+	/** Per planned tab: which slots already hold the planned item (for the panel). */
+	private volatile Map<Integer, boolean[]> inPlace = new HashMap<>();
 
 	private boolean refreshQueued;
+	/** Lower-case names of finished quests, read when you press Analyze bank. */
+	private volatile Set<String> finishedQuests = Collections.emptySet();
 	private int bankCapacity = -1;
 	private FillerMode usedMode = FillerMode.ALIGNED;
 	/**
@@ -263,7 +274,8 @@ public class TidyTabsPlugin extends Plugin
 	public void onVarbitChanged(VarbitChanged event)
 	{
 		int id = event.getVarbitId();
-		if (id == VarbitID.BANK_INSERTMODE || Arrays.stream(TAB_VARBITS).anyMatch(v -> v == id))
+		// the open tab too: while items go to their tabs, the guide picks them from the tab you're looking at
+		if (id == VarbitID.BANK_INSERTMODE || id == VarbitID.BANK_CURRENTTAB || Arrays.stream(TAB_VARBITS).anyMatch(v -> v == id))
 		{
 			queueRefresh();
 		}
@@ -300,6 +312,16 @@ public class TidyTabsPlugin extends Plugin
 		queueRefresh();
 	}
 
+	/** Guide just this planned tab, or {@link MoveGuide#ALL_TABS}. */
+	public void setGuideTab(int tab)
+	{
+		if (tab != guideTab)
+		{
+			guideTab = tab;
+			queueRefresh();
+		}
+	}
+
 	/** "Copy bank for debugging": the analysed bank as text on the clipboard (see {@link DebugDump}). */
 	public void copyDebugDump()
 	{
@@ -316,7 +338,7 @@ public class TidyTabsPlugin extends Plugin
 				return;
 			}
 			String text = DebugDump.write(snap, facts, client.getVarbitValue(VarbitID.BANK_INSERTMODE) == 0,
-				bankCapacity, isMainAccount());
+				bankCapacity, isMainAccount(), houseStorageLevel());
 			int slots = snap.size();
 			SwingUtilities.invokeLater(() ->
 			{
@@ -346,8 +368,24 @@ public class TidyTabsPlugin extends Plugin
 				return;
 			}
 			analyzed = true;
+			finishedQuests = readFinishedQuests();
 			queueRefresh();
 		});
+	}
+
+	/** Lower-case names of the quests (and miniquests) you've finished. Client thread only: it runs a script per quest. */
+	private Set<String> readFinishedQuests()
+	{
+		Set<String> done = new HashSet<>();
+		for (Quest q : Quest.values())
+		{
+			if (q.getState(client) == QuestState.FINISHED)
+			{
+				done.add(q.getName().toLowerCase(Locale.ROOT));
+			}
+		}
+		log.debug("{} finished quests", done.size());
+		return done;
 	}
 
 	/** Re-plan from the bank as it was last seen (call from any thread). */
@@ -418,13 +456,23 @@ public class TidyTabsPlugin extends Plugin
 		facts = byId;
 		snapshot = snap;
 		plan = newPlan;
-		step = MoveGuide.next(snap, newPlan, FILLER, swapMode, config.insertMoves());
+		int onlyTab = newPlan.tab(guideTab) != null ? guideTab : MoveGuide.ALL_TABS;
+		step = MoveGuide.next(snap, newPlan, FILLER, swapMode, true,
+			config.insertMoves() ? MoveGuide.INSERT_SWITCH_GAIN : 0, onlyTab, client.getVarbitValue(VarbitID.BANK_CURRENTTAB));
 		misplaced = MoveGuide.countMisplaced(snap, newPlan, FILLER);
+		Map<Integer, boolean[]> placed = new HashMap<>();
+		for (com.tidytabs.layout.TabLayout t : newPlan.getTabs())
+		{
+			placed.put(t.getTab(), MoveGuide.inPlace(snap, t, FILLER));
+		}
+		inPlace = placed;
 
 		if (step.getType() == GuideStep.Type.DONE && guideActive)
 		{
 			guideActive = false;
-			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Tidy Tabs: your bank matches the plan.", null);
+			String what = onlyTab == MoveGuide.ALL_TABS ? "your bank matches the plan."
+				: (onlyTab == 0 ? "the main tab" : "tab " + onlyTab) + " matches the plan.";
+			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Tidy Tabs: " + what, null);
 		}
 		pushToPanel();
 	}
@@ -544,9 +592,9 @@ public class TidyTabsPlugin extends Plugin
 		int mis = misplaced;
 		boolean active = guideActive;
 		boolean live = analyzed;
-		Map<Integer, ItemFacts> f = facts;
+		Map<Integer, boolean[]> placed = inPlace;
 		String space = spaceInfo();
-		SwingUtilities.invokeLater(() -> p.update(pl, st, mis, active, f, space, live));
+		SwingUtilities.invokeLater(() -> p.update(pl, st, mis, active, placed, space, live));
 	}
 
 	public String nameOf(int bankId)
@@ -643,6 +691,7 @@ public class TidyTabsPlugin extends Plugin
 			.outclassedPercent(config.outclassedPercent())
 			.slayerInGearTab(config.slayerInGearTab())
 			.mainAccount(isMainAccount())
+			.houseStorageLevel(houseStorageLevel())
 			.placeholdersCanBeBest(config.placeholdersCanBeBest())
 			.groupsOnNewRow(config.groupsOnNewRow())
 			.potionLayout(config.potionLayout())
@@ -650,6 +699,7 @@ public class TidyTabsPlugin extends Plugin
 			.recipes(db.getRecipes())
 			.trashThreshold(config.trashThreshold())
 			.natureRunePrice(nature > 0 ? nature : 100)
+			.finishedQuests(finishedQuests)
 			.build();
 	}
 
@@ -665,6 +715,25 @@ public class TidyTabsPlugin extends Plugin
 			default:
 				return client.getVarbitValue(VarbitID.IRONMAN) == 0;
 		}
+	}
+
+	/** Client thread: your Construction level when house storage hints apply to this account, else 0. */
+	private int houseStorageLevel()
+	{
+		switch (config.houseStorageHints())
+		{
+			case NEVER:
+				return 0;
+			case IRONMAN:
+				if (isMainAccount())
+				{
+					return 0;
+				}
+				break;
+			default:
+				break;
+		}
+		return client.getRealSkillLevel(Skill.CONSTRUCTION);
 	}
 
 	private static Set<String> names(String csv)

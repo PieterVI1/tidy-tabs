@@ -110,12 +110,15 @@ public class GuideOverlay extends Overlay
 				Widget to = items.getChild(step.getTargetIndex());
 				String what = plugin.nameOf(step.getItemId());
 				String onto = plugin.nameOf(snap.idAt(step.getTargetIndex()));
-				text = "Drag " + what + " onto " + onto + (step.isInsert() ? " (insert: the items in between shift over)." : " (swap).");
+				// an item for a tab a few rows away goes straight into place, which only works in the main view
+				boolean otherTab = snap.tabOf(step.getSourceIndex()) != step.getTargetTab();
+				text = "Drag " + what + " onto " + onto + (otherTab ? " (insert: it joins tab " + step.getTargetTab() + " right there)."
+					: step.isInsert() ? " (insert: the items in between shift over)." : " (swap).");
 				boolean fromVisible = visible(from, view);
 				boolean toVisible = visible(to, view);
-				if (!fromVisible || !toVisible)
+				if (!fromVisible || !toVisible || otherTab && client.getVarbitValue(VarbitID.BANK_CURRENTTAB) != 0)
 				{
-					String hint = navigationHint(g, snap, step.getTargetTab(), fromVisible ? to : from, view);
+					String hint = navigationHint(g, snap, otherTab ? 0 : step.getTargetTab(), fromVisible ? to : from, view);
 					text = hint + text;
 				}
 				if (fromVisible && toVisible)

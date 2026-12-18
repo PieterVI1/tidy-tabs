@@ -7,43 +7,56 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.RenderingHints;
 import java.awt.event.MouseEvent;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.IntFunction;
 import javax.swing.JComponent;
-import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.util.AsyncBufferedImage;
 
-/** Draws a planned tab as an 8 wide grid of item icons, coloured by section, fillers greyed out. */
+/**
+ * Draws a planned tab as an 8 wide grid of item icons, coloured by section, fillers greyed out. Slots the bank
+ * already holds the right item in are dimmed, so what is left to do stands out.
+ */
 class TabPreview extends JComponent
 {
 	private static final int COLS = 8;
 	private static final int CELL = 25;
 
-	private final ItemManager itemManager;
+	private static final Color DIM = new Color(30, 30, 30, 170);
+
+	private final ItemIcons icons;
 	private final IntFunction<String> names;
 	private final IntFunction<String> reasons;
 	private final IntFunction<String> debug;
-	private final Map<Integer, AsyncBufferedImage> images = new HashMap<>();
+	private final Map<Integer, Image> images = new HashMap<>();
 	private TabLayout layout;
+	/** Per slot: already in place; null when the bank isn't known. */
+	private boolean[] inPlace;
 
-	TabPreview(ItemManager itemManager, IntFunction<String> names, IntFunction<String> reasons, IntFunction<String> debug)
+	TabPreview(ItemIcons icons, IntFunction<String> names, IntFunction<String> reasons, IntFunction<String> debug)
 	{
 		this.debug = debug;
-		this.itemManager = itemManager;
+		this.icons = icons;
 		this.names = names;
 		this.reasons = reasons;
 		setToolTipText("");
 	}
 
-	void setTab(TabLayout layout)
+	void setTab(TabLayout layout, boolean[] inPlace)
 	{
 		this.layout = layout;
+		this.inPlace = inPlace;
 		revalidate();
 		repaint();
+	}
+
+	@Override
+	public Dimension getMinimumSize()
+	{
+		return getPreferredSize();
 	}
 
 	@Override
@@ -53,14 +66,14 @@ class TabPreview extends JComponent
 		return new Dimension(COLS * CELL + 1, rows * CELL + 1);
 	}
 
-	private AsyncBufferedImage image(int id)
+	private Image image(int id)
 	{
-		return images.computeIfAbsent(id, i ->
-		{
-			AsyncBufferedImage img = itemManager.getImage(i);
-			img.onLoaded(this::repaint);
-			return img;
-		});
+		return images.computeIfAbsent(id, i -> icons.get(i, this::repaint));
+	}
+
+	private boolean placed(int i)
+	{
+		return inPlace != null && i < inPlace.length && inPlace[i];
 	}
 
 	@Override
@@ -85,6 +98,11 @@ class TabPreview extends JComponent
 			{
 				g.setColor(new Color(col.getRed(), col.getGreen(), col.getBlue(), 35));
 				g.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+				if (placed(i))
+				{
+					g.setColor(DIM);
+					g.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+				}
 				continue;
 			}
 			g.setColor(ColorScheme.DARK_GRAY_COLOR);
@@ -93,6 +111,11 @@ class TabPreview extends JComponent
 			g.setColor(col);
 			g.setStroke(new BasicStroke(1.5f));
 			g.drawRect(x + 1, y + 1, CELL - 2, CELL - 2);
+			if (placed(i))
+			{
+				g.setColor(DIM);
+				g.fillRect(x, y, CELL + 1, CELL + 1);
+			}
 		}
 	}
 
@@ -113,7 +136,7 @@ class TabPreview extends JComponent
 		int id = layout.getCells().get(i);
 		if (id == TabLayout.FILLER)
 		{
-			return "Bank filler" + (section.isEmpty() ? "" : " (" + section + ")");
+			return "Bank filler" + (section.isEmpty() ? "" : " (" + section + ")") + (placed(i) ? ", in place" : "");
 		}
 		String why = reasons.apply(id);
 		String details = debug.apply(id);
@@ -127,6 +150,7 @@ class TabPreview extends JComponent
 		}
 		return "<html><body style='width:320px'><b>" + escape(names.apply(id)) + "</b>"
 			+ (section.isEmpty() ? "" : "<br>" + escape(section))
+			+ (placed(i) ? "<br><font color='#00a046'>In place</font>" : "")
 			+ (why == null ? "" : "<br><i>" + escape(why) + "</i>")
 			+ (dbg.length() == 0 ? "" : "<br><font color='#a0a0a0'>" + dbg.substring(4) + "</font>")
 			+ "</body></html>";

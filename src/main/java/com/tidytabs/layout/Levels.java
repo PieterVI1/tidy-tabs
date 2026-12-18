@@ -29,6 +29,29 @@ final class Levels
 		}
 	}
 
+	/** Hunter level to catch each creature whose meat or fur ends up in the bank. */
+	private static final Map<String, Integer> HUNTER = new HashMap<>();
+
+	static
+	{
+		Object[] creatures = {
+			"polar kebbit", 1, "common kebbit", 3, "feldip weasel", 7, "desert devil", 13, "wild kebbit", 23,
+			"larupia", 31, "barb-tailed kebbit", 33, "graahk", 41, "spotted kebbit", 43, "kyatt", 55, "pyre fox", 57,
+			"fox", 57, "dark kebbit", 57, "wyrmscraig goat", 60, "dashing kebbit", 69, "sunlight antelope", 72, "moonlight antelope", 91,
+		};
+		for (int i = 0; i < creatures.length; i += 2)
+		{
+			HUNTER.put((String) creatures[i], (Integer) creatures[i + 1]);
+		}
+	}
+
+	/** Hunter level of a creature's meat or fur ("Raw kyatt", "Tatty kyatt fur"); -1 when it isn't hunted. */
+	static int hunter(String name)
+	{
+		String n = plain(name).replaceFirst("^raw ", "").replaceFirst("^tatty ", "").replaceFirst(" fur$", "");
+		return HUNTER.getOrDefault(n, -1);
+	}
+
 	/** Lower case, without the " (Members)" free-to-play worlds add. */
 	private static String plain(String name)
 	{

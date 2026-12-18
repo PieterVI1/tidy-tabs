@@ -114,6 +114,26 @@ public class GuideSimulationTest
 			int id = ids.remove(src);
 			ids.add(dst, id);
 		}
+
+		/** Main view, Insert mode: the item leaves its tab and lands at {@code dst} in another tab. */
+		void crossInsert(int src, int dst, int destTab)
+		{
+			int from = tabOf(src);
+			int id = ids.remove(src);
+			ids.add(dst, id);
+			if (from != BankSnapshot.MAIN_TAB)
+			{
+				tabSizes[from - 1]--;
+			}
+			if (destTab != BankSnapshot.MAIN_TAB)
+			{
+				tabSizes[destTab - 1]++;
+			}
+			if (tabOf(dst) != destTab)
+			{
+				throw new IllegalStateException("cross insert landed in tab " + tabOf(dst) + ", not " + destTab);
+			}
+		}
 	}
 
 	static final class Result
@@ -123,6 +143,7 @@ public class GuideSimulationTest
 		int inserts;
 		int toTab;
 		int modeSwitches;
+		int crossInserts;
 		int tabSwitches;
 		int tabMoves;
 		int rowsTravelled;
@@ -131,7 +152,7 @@ public class GuideSimulationTest
 		@Override
 		public String toString()
 		{
-			return drags + " drags (" + tabMoves + " tab moves, " + toTab + " onto a tab, " + swaps + " swaps, " + inserts + " inserts"
+			return drags + " drags (" + tabMoves + " tab moves, " + toTab + " onto a tab, " + swaps + " swaps, " + inserts + " inserts" + (crossInserts > 0 ? ", " + crossInserts + " straight into another tab" : "")
 				+ (modeSwitches > 0 ? ", " + modeSwitches + " mode switches" : "") + "), " + tabSwitches + " tab switches, " + rowsTravelled + " rows travelled" + (finished ? "" : " NOT FINISHED");
 		}
 	}
@@ -141,23 +162,27 @@ public class GuideSimulationTest
 		return run(bank, plan, useInsert, true);
 	}
 
+	/** The player works in the bank's main view (all tabs at once): no tab switches, rows counted in that view. */
+	static boolean mainView;
+
 	static Result run(Bank bank, LayoutEngine.Plan plan, boolean useInsert, boolean sortFirst)
 	{
 		Result r = new Result();
 		boolean insertMode = false;
-		int lastView = -1;
+		int lastView = mainView ? 0 : -1;
 		int lastRow = -1;
 		for (int n = 0; n < MAX_STEPS; n++)
 		{
 			BankSnapshot snap = bank.snap();
-			GuideStep step = MoveGuide.next(snap, plan, FILLER, !insertMode, sortFirst, useInsert ? insertGain : 0);
+			GuideStep step = MoveGuide.next(snap, plan, FILLER, !insertMode, sortFirst, useInsert ? insertGain : 0, MoveGuide.ALL_TABS, lastView);
 			// the tab the player has to look at for this drag (the item's tab, or where it's swapped)
-			int view = step.getType() == GuideStep.Type.DRAG_TO_TAB ? snap.tabOf(step.getSourceIndex())
+			int view = mainView ? 0 : step.getType() == GuideStep.Type.DRAG_TO_TAB ? snap.tabOf(step.getSourceIndex())
 				: step.getType() == GuideStep.Type.DRAG_IN_TAB ? step.getTargetTab() : lastView;
 			if (step.getSourceIndex() >= 0)
 			{
 				// rows the player scrolls / moves between this item and the previous one in the same tab
-				int row = (step.getSourceIndex() - snap.tabStart(snap.tabOf(step.getSourceIndex()))) / 8;
+				int row = mainView ? MoveGuide.displayRow(snap, step.getSourceIndex())
+					: (step.getSourceIndex() - snap.tabStart(snap.tabOf(step.getSourceIndex()))) / 8;
 				if (view == lastView && lastRow >= 0)
 				{
 					r.rowsTravelled += Math.abs(row - lastRow);
@@ -231,7 +256,12 @@ public class GuideSimulationTest
 					r.modeSwitches++;
 					continue;
 				case DRAG_IN_TAB:
-					if (step.isInsert())
+					if (step.isInsert() && snap.tabOf(step.getSourceIndex()) != step.getTargetTab())
+					{
+						bank.crossInsert(step.getSourceIndex(), step.getTargetIndex(), step.getTargetTab());
+						r.crossInserts++;
+					}
+					else if (step.isInsert())
 					{
 						bank.insert(step.getSourceIndex(), step.getTargetIndex());
 						r.inserts++;
@@ -262,6 +292,133 @@ public class GuideSimulationTest
 			}
 		}
 		return LayoutEngine.plan(real, LayoutSettings.builder().recipes(db.getRecipes()).mainAccount(d.main).fillerMode(mode).build());
+	}
+
+	/**
+	 * How far any guide could get with these moves (tab drops that append, swaps and inserts inside a tab), after
+	 * the guide's own tab moves. Per tab: drops = items (and missing fillers) that have to come in. Inside the tab,
+	 * {@code x} = the fewest items that have to move with inserts: the items already there minus the longest run
+	 * in planned order, plus arrivals that belong before the end of that run (later ones can be dropped in order).
+	 * A swap moves two items, so no guide needs fewer than {@code ceil(x / 2)} drags inside the tab; {@code x}
+	 * itself is what a perfect insert-only guide needs. Returns {tab moves, drops, sum of ceil(x/2), sum of x}.
+	 */
+	static int[] lowerBound(Bank start, LayoutEngine.Plan plan, StringBuilder perTab)
+	{
+		Bank bank = start.copy();
+		int tabMoves = 0;
+		while (true)
+		{
+			GuideStep step = MoveGuide.next(bank.snap(), plan, FILLER, true, true, insertGain);
+			if (step.getType() != GuideStep.Type.REORDER_TAB)
+			{
+				break;
+			}
+			// the guide's tab moves, as a swap of the two tabs
+			int tabs = 0;
+			while (tabs < bank.tabSizes.length && bank.tabSizes[tabs] > 0)
+			{
+				tabs++;
+			}
+			int[] order = new int[tabs];
+			for (int t = 0; t < tabs; t++)
+			{
+				order[t] = t;
+			}
+			order[step.getSourceTab() - 1] = step.getTargetTab() - 1;
+			order[step.getTargetTab() - 1] = step.getSourceTab() - 1;
+			Bank moved = permute(bank, order);
+			bank.ids.clear();
+			bank.ids.addAll(moved.ids);
+			System.arraycopy(moved.tabSizes, 0, bank.tabSizes, 0, bank.tabSizes.length);
+			tabMoves++;
+		}
+		BankSnapshot snap = bank.snap();
+		int drops = 0;
+		int half = 0;
+		int full = 0;
+		int anywhere = 0;
+		for (TabLayout layout : plan.getTabs())
+		{
+			int tab = layout.getTab();
+			int[] want = layout.getCells().stream().mapToInt(c -> c == TabLayout.FILLER ? FILLER : c).toArray();
+			java.util.Map<Integer, Integer> slotOf = new java.util.HashMap<>();
+			for (int i = 0; i < want.length; i++)
+			{
+				slotOf.putIfAbsent(want[i], i);
+			}
+			List<Integer> here = new ArrayList<>();
+			java.util.Set<Integer> present = new java.util.HashSet<>();
+			if (tab <= snap.tabCount() || tab == BankSnapshot.MAIN_TAB)
+			{
+				int s = snap.tabStart(tab);
+				for (int i = s; i < s + snap.tabSize(tab); i++)
+				{
+					int id = snap.idAt(i);
+					if (slotOf.containsKey(id))
+					{
+						here.add(id);
+						present.add(id);
+					}
+					else if (tab != BankSnapshot.MAIN_TAB && !plannedAnywhere(plan, id))
+					{
+						drops++; // planned nowhere: it leaves for the main tab
+					}
+				}
+			}
+			int fillersHere = (int) here.stream().filter(i -> i == FILLER).count();
+			int fillersWanted = (int) Arrays.stream(want).filter(i -> i == FILLER).count();
+			drops += Math.max(0, fillersWanted - fillersHere);
+			// arrivals: planned here, not here yet (fillers that arrive are left out: they could go anywhere)
+			int[] arrivalsBefore = new int[want.length + 1];
+			for (int i = 0; i < want.length; i++)
+			{
+				if (want[i] != FILLER && !present.contains(want[i]))
+				{
+					drops++;
+					arrivalsBefore[i + 1]++;
+				}
+			}
+			for (int i = 0; i < want.length; i++)
+			{
+				arrivalsBefore[i + 1] += arrivalsBefore[i];
+			}
+			// lcs[j]: longest run of the items here that matches want[0..j) in order
+			int n = here.size();
+			int[][] dp = new int[n + 1][want.length + 1];
+			for (int a = 1; a <= n; a++)
+			{
+				for (int j = 1; j <= want.length; j++)
+				{
+					dp[a][j] = here.get(a - 1) == want[j - 1] ? dp[a - 1][j - 1] + 1 : Math.max(dp[a - 1][j], dp[a][j - 1]);
+				}
+			}
+			int x = Integer.MAX_VALUE;
+			for (int j = 0; j <= want.length; j++)
+			{
+				x = Math.min(x, n - dp[n][j] + arrivalsBefore[j]);
+			}
+			half += (x + 1) / 2;
+			full += x;
+			// with inserts straight into another tab (main view), every arrival can land in place in one drag
+			anywhere += n - dp[n][want.length];
+			if (perTab != null)
+			{
+				perTab.append(" t").append(tab).append(": in ").append(n).append(" arrive ").append(arrivalsBefore[want.length]).append(" x ").append(x).append(';');
+			}
+		}
+		return new int[]{tabMoves, drops, half, full, anywhere};
+	}
+
+	static boolean plannedAnywhere(LayoutEngine.Plan plan, int id)
+	{
+		for (TabLayout t : plan.getTabs())
+		{
+			if (t.getCells().contains(id))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	static int fillers(LayoutEngine.Plan plan)
@@ -463,24 +620,34 @@ public class GuideSimulationTest
 			tabsInsert = true;
 			System.out.println("  organise, tabs first (tab drag inserts): " + run(start.copy(), full, false, true));
 			tabsInsert = false;
-			for (int g = 1; g <= 4; g++)
-			{
-				insertGain = g;
-				System.out.println("  organise, tabs first + insert (switch at " + g + "): " + run(start.copy(), full, true, true));
-			}
-			insertGain = MoveGuide.INSERT_SWITCH_GAIN;
+			long t0 = System.nanoTime();
+			System.out.println("  organise, tabs first + insert: " + run(start.copy(), full, true, true) + " ("
+				+ (System.nanoTime() - t0) / 1_000_000 + " ms)");
+			StringBuilder perTab = new StringBuilder();
+			int[] lb = lowerBound(start, full, perTab);
+			mainView = true;
+			Result inMain = run(start.copy(), full, true, true);
+			mainView = false;
+			System.out.println("  MAIN VIEW: " + inMain + "; with inserts straight into any tab, a perfect insert-only guide: "
+				+ (lb[0] + lb[1] + lb[4]) + ", no guide below " + (lb[0] + lb[1] + (lb[4] + 1) / 2));
+			Result guided = run(start.copy(), full, true, true);
+			System.out.println("  LOWER BOUND: " + lb[0] + " tab moves + " + lb[1] + " drops onto a tab + at least " + lb[2]
+				+ " drags inside tabs = " + (lb[0] + lb[1] + lb[2]) + "; a perfect insert-only guide: " + (lb[0] + lb[1] + lb[3])
+				+ "; this guide: " + guided.drags + " (" + (guided.tabMoves + guided.toTab) + " tab moves and drops, "
+				+ (guided.swaps + guided.inserts) + " inside tabs)");
+			System.out.println("   " + perTab);
 
 			reorderTabs(start, full);
 
 			// one new item: organise without it, then add it to the bank and follow the guide again
 			int sumSwap = 0;
+			int sumBound = 0;
+			int sumIdeal = 0;
 			int sumOld = 0;
 			int sumOldSwitches = 0;
 			int sumNewSwitches = 0;
 			int sumInsert = 0;
 			int sumSwitches = 0;
-			int[] byGainDrags = new int[5];
-			int[] byGainSwitches = new int[5];
 			int cases = 0;
 			List<String> worst = new ArrayList<>();
 			for (int k = 0; k < d.facts.size(); k += Math.max(1, d.facts.size() / 40))
@@ -519,16 +686,11 @@ public class GuideSimulationTest
 				{
 					continue;
 				}
-				for (int g = 1; g <= 4; g++)
-				{
-					insertGain = g;
-					Result rg = run(b.copy(), full, true);
-					byGainDrags[g] += rg.drags;
-					byGainSwitches[g] += rg.modeSwitches;
-				}
-				insertGain = MoveGuide.INSERT_SWITCH_GAIN;
 				cases++;
 				sumSwap += s.drags;
+				int[] nb = lowerBound(b, full, null);
+				sumBound += nb[0] + nb[1] + nb[2];
+				sumIdeal += nb[0] + nb[1] + nb[3];
 				sumInsert += i.drags;
 				sumSwitches += i.modeSwitches;
 				worst.add(String.format("%4d vs %4d  %s", s.drags, i.drags, newItem.getName()));
@@ -536,12 +698,9 @@ public class GuideSimulationTest
 			worst.sort((a, b) -> b.compareTo(a));
 			System.out.println("  one new item, slot by slot: " + sumOld + " drags, " + sumOldSwitches + " tab switches; tabs first: "
 				+ sumSwap + " drags, " + sumNewSwitches + " tab switches");
+			System.out.println("  one new item: no guide below " + sumBound + ", perfect insert-only " + sumIdeal);
 			System.out.println("  one new item, " + cases + " cases: swap only " + sumSwap + " drags in total, with insert "
 				+ sumInsert + " (+" + sumSwitches + " mode switches)");
-			for (int g = 1; g <= 4; g++)
-			{
-				System.out.println("  one new item, insert (switch at " + g + "): " + byGainDrags[g] + " drags + " + byGainSwitches[g] + " mode switches");
-			}
 			System.out.println("  biggest (swap vs insert):");
 			worst.stream().limit(8).forEach(w -> System.out.println("    " + w));
 		}

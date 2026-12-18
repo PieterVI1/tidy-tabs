@@ -44,6 +44,11 @@ public class ItemFacts
 	/** A few of those bosses, for tooltips. */
 	@Builder.Default
 	java.util.List<String> bosses = Collections.emptyList();
+	/** Quests the item is used in, from the wiki (empty when it isn't a quest item). */
+	@Builder.Default
+	java.util.List<String> quests = Collections.emptyList();
+	/** Costume room furniture that can store it ("ac", "tc2"...), null when none. See HouseStorage. */
+	String houseStorage;
 
 	public boolean hasTag(String tag)
 	{

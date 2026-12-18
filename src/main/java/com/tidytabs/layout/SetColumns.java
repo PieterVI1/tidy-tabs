@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -85,7 +84,8 @@ public final class SetColumns
 	static List<Map<Slot, ItemFacts>> columns(List<ItemFacts> items, Comparator<List<ItemFacts>> rank, List<ItemFacts> leftovers,
 		int minSlots)
 	{
-		Map<String, Map<Slot, List<ItemFacts>>> sets = new LinkedHashMap<>();
+		// sorted by stem, never by bank order: a plan that follows the bank order changes as the player moves items
+		Map<String, Map<Slot, List<ItemFacts>>> sets = new java.util.TreeMap<>();
 		for (ItemFacts i : items)
 		{
 			String s = i.getEquip() == null || i.getEquip().getSlot() == null ? null : stem(i.getName());
@@ -117,8 +117,13 @@ public final class SetColumns
 		{
 			// one piece per slot per column; extra copies with the exact same name (recolours such as
 			// graceful) get their own column, other pieces for an already filled slot are singles
+			// which piece gets the column (rune platelegs or plateskirt) must not depend on where they sit in the
+			// bank, otherwise moving one into place makes the other the planned one and the guide never ends
+			List<ItemFacts> ordered = new ArrayList<>(pieces);
+			ordered.sort(Comparator.comparing((ItemFacts p) -> p.getName().toLowerCase(java.util.Locale.ROOT))
+				.thenComparingInt(ItemFacts::getId));
 			Map<Slot, List<ItemFacts>> bySlot = new EnumMap<>(Slot.class);
-			for (ItemFacts p : pieces)
+			for (ItemFacts p : ordered)
 			{
 				List<ItemFacts> list = bySlot.computeIfAbsent(p.getEquip().getSlot(), k -> new ArrayList<>());
 				if (list.isEmpty() || list.get(0).getName().equalsIgnoreCase(p.getName()))

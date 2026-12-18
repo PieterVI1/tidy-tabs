@@ -239,6 +239,11 @@ public class GearPlanner
 		slayer.add(item);
 	}
 
+	int getSlayerCount()
+	{
+		return slayer.size();
+	}
+
 	/** Splits combat gear into best / situational / neutral / spec. */
 	public void plan(List<ItemFacts> gear)
 	{
@@ -418,6 +423,13 @@ public class GearPlanner
 				it.remove();
 				continue;
 			}
+			if (Classifier.isTeleport(item))
+			{
+				reason(item, "Placeholder of a teleport item");
+				released.add(item);
+				it.remove();
+				continue;
+			}
 			if (settings.getPreferredItems().contains(item.getName().toLowerCase(Locale.ROOT)) || effectOf(item) != null)
 			{
 				continue;
@@ -433,6 +445,13 @@ public class GearPlanner
 			{
 				reason(item, "Placeholder of gear you don't own; " + why.substring(0, 1).toLowerCase(Locale.ROOT) + why.substring(1));
 				outclassed.add(item);
+				it.remove();
+			}
+			else if (why != null && onlyForLooks(item))
+			{
+				reason(item, "Placeholder of gear you don't own; " + why.substring(0, 1).toLowerCase(Locale.ROOT)
+					+ why.substring(1) + "; untradeable, so it's kept with the cosmetics");
+				released.add(item);
 				it.remove();
 			}
 		}
@@ -479,10 +498,23 @@ public class GearPlanner
 					reason(item, "Wearable with hardly any combat stats");
 					released.add(item);
 				}
+				else if (!hasAnyBonus(item.getEquip()) && effectOf(item) == null && !isStatlessGear(item) && !isProtected(item))
+				{
+					// clueless scroll, rubber chicken...: wielded for fun
+					reason(item, "Wearable without a single combat bonus");
+					released.add(item);
+				}
 				else if (outclassedBy != null && item.isTradeable() && !keptWithSet)
 				{
 					reason(item, outclassedBy);
 					outclassed.add(item);
+				}
+				else if (outclassedBy != null && !keptWithSet && onlyForLooks(item))
+				{
+					// untradeable armour you've outgrown (ironman armour, quest helmets): you can't sell it and
+					// you'll only wear it for the looks, so it goes with the cosmetics instead of cluttering the gear
+					reason(item, outclassedBy + "; untradeable, so it's kept with the cosmetics");
+					released.add(item);
 				}
 				else
 				{
@@ -618,6 +650,56 @@ public class GearPlanner
 	static
 	{
 		EFFECT_GEAR.put("anti-dragon shield", "it blocks dragonfire");
+		EFFECT_GEAR.put("ring of recoil", "it hits back at whatever hits you");
+	}
+
+	/**
+	 * Slots where outgrown untradeable gear only has looks left. Weapons and shields stay: quest weapons
+	 * (keris, wolfbane, silver sickle) keep a use against specific monsters.
+	 */
+	private static final Set<Slot> WORN_FOR_LOOKS = EnumSet.of(Slot.HEAD, Slot.CAPE, Slot.NECK, Slot.BODY, Slot.LEGS,
+		Slot.HANDS, Slot.FEET, Slot.RING);
+
+	/**
+	 * Outgrown untradeable gear that's still worn for what it does, not its stats: void, salve amulets,
+	 * god capes (god wars protection), Shayzien armour (lizardman shamans), Ava's devices, Varrock armour.
+	 */
+	private static final String[] STILL_USED_PREFIXES = {"shayzien ", "varrock armour", "ava's ", "chaos gauntlets",
+		"saradomin cape", "zamorak cape", "guthix cape", "saradomin cloak", "zamorak cloak", "guthix cloak",
+		"bandos cloak", "armadyl cloak", "ancient cloak"};
+
+	/** Untradeable outgrown gear you'd only wear for the looks (see {@link #WORN_FOR_LOOKS}). */
+	private static boolean onlyForLooks(ItemFacts item)
+	{
+		if (!WORN_FOR_LOOKS.contains(item.getEquip().getSlot()) || voidCell(item) >= 0 || effectOf(item) != null
+			|| isStatlessGear(item))
+		{
+			return false;
+		}
+		String n = item.getName().toLowerCase(Locale.ROOT);
+		for (String p : NEUTRAL_PREFIXES)
+		{
+			if (n.startsWith(p))
+			{
+				return false;
+			}
+		}
+		for (String p : STILL_USED_PREFIXES)
+		{
+			if (n.startsWith(p))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** True when the item has at least one positive attack, defence, strength or prayer bonus. */
+	static boolean hasAnyBonus(Equip e)
+	{
+		return e.getAstab() > 0 || e.getAslash() > 0 || e.getAcrush() > 0 || e.getAmagic() > 0 || e.getArange() > 0
+			|| e.getDstab() > 0 || e.getDslash() > 0 || e.getDcrush() > 0 || e.getDmagic() > 0 || e.getDrange() > 0
+			|| e.getStr() > 0 || e.getRstr() > 0 || e.getMdmg() > 0 || e.getPrayer() > 0;
 	}
 
 	/** Why this gear is worn despite its stats, or null for ordinary gear. */
@@ -628,7 +710,7 @@ public class GearPlanner
 
 	/** Gear without combat bonuses that's still worn for combat (its effect is the point). */
 	private static final java.util.Set<String> STATLESS_GEAR = new java.util.HashSet<>(java.util.Arrays.asList(
-		"lightbearer"));
+		"lightbearer", "ring of recoil"));
 
 	static boolean isStatlessGear(ItemFacts item)
 	{
@@ -1104,11 +1186,5 @@ public class GearPlanner
 			default:
 				return NEUTRAL_RGB;
 		}
-	}
-
-	/** Best item per slot per style, for the side panel / debugging. */
-	public Map<Slot, ItemFacts> bestFor(CombatStyle style)
-	{
-		return best.get(style);
 	}
 }

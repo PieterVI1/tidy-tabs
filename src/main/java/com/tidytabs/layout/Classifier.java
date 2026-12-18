@@ -57,6 +57,8 @@ public final class Classifier
 		GEMS_CUT(TabKind.RESOURCES, "Cut gems"),
 		RAW_FOOD(TabKind.RESOURCES, "Raw fish & meat"),
 		HIDES(TabKind.RESOURCES, "Hides & leather"),
+		// meat and furs of hunted creatures (larupia, kyatt, kebbits, antelopes...)
+		HUNTER(TabKind.RESOURCES, "Hunter meat & furs"),
 		BONES(TabKind.RESOURCES, "Bones & ashes"),
 		ESSENCE(TabKind.RESOURCES, "Essence"),
 		CRAFTING(TabKind.RESOURCES, "Crafting"),
@@ -72,6 +74,8 @@ public final class Classifier
 		// capes & cosmetics tab
 		SKILL_CAPES(TabKind.COSMETICS, "Skill capes & hoods"),
 		OUTFITS(TabKind.COSMETICS, "Outfits & cosmetics"),
+		// costumes, toys and clue rewards your costume room furniture can hold
+		HOUSE(TabKind.COSMETICS, "Fits in your house"),
 
 		// loot & misc tab
 		ALCHABLES(TabKind.LOOT, "Alchables"),
@@ -79,6 +83,7 @@ public final class Classifier
 		TRASH(TabKind.LOOT, "Trash"),
 		CLUE_ITEMS(TabKind.LOOT, "Clue step items"),
 		QUEST(TabKind.LOOT, "Quest items"),
+		QUEST_DONE(TabKind.LOOT, "Finished quest items"),
 		OTHER(TabKind.LOOT, "Other");
 
 		private final TabKind kind;
@@ -123,7 +128,8 @@ public final class Classifier
 	private static final Set<String> CURRENCY = new HashSet<>(Arrays.asList(
 		"coins", "platinum token", "tokkul", "trading sticks", "numulite", "mark of grace", "abyssal pearls",
 		"golden nugget", "unidentified minerals", "stardust", "warrior guild token", "castle wars ticket",
-		"mermaid's tear", "molch pearl", "hallowed mark", "crystal shard", "termites", "agility arena ticket"));
+		"mermaid's tear", "molch pearl", "hallowed mark", "crystal shard", "termites", "agility arena ticket",
+		"ecto-token", "frog token", "ancient shard", "anima-infused bark"));
 
 	/** Keys (and the Skotizo totem) that open a boss lair or reward chest: spent like currency, so in the main tab with it. */
 	static final Set<String> ACCESS_KEYS = new HashSet<>(Arrays.asList(
@@ -272,24 +278,120 @@ public final class Classifier
 	/** Wearables that are mostly used to get around: fairy ring staffs. */
 	static final Set<String> TELEPORT_GEAR = new HashSet<>(Arrays.asList("dramen staff", "lunar staff"));
 
-	/** Teleport items: the wiki's teleport category plus {@link #TELEPORT_GEAR}. */
-	public static boolean isTeleport(ItemFacts item)
+	/**
+	 * Achievement diary rewards that teleport from some tier on. All tiers go together with the teleports, so
+	 * a Kandarin headgear 1 doesn't end up in the gear tab while its tier 4 sits with the teleports.
+	 */
+	static final List<String> DIARY_ITEMS = Arrays.asList("ardougne cloak", "desert amulet", "explorer's ring",
+		"fremennik sea boots", "kandarin headgear", "karamja gloves", "morytania legs", "rada's blessing",
+		"western banner", "wilderness sword");
+
+	static boolean isDiaryItem(String name)
 	{
-		return item.hasTag("teleport") || TELEPORT_GEAR.contains(item.getName().toLowerCase(Locale.ROOT));
+		String n = name.toLowerCase(Locale.ROOT);
+		for (String d : DIARY_ITEMS)
+		{
+			if (n.startsWith(d + " "))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
-	/** Skilling items the wiki doesn't list as tools. */
-	static final Set<String> EXTRA_TOOLS = new HashSet<>(Arrays.asList("clockwork"));
+	/** Teleport items: the wiki's teleport category plus {@link #TELEPORT_GEAR} and the diary rewards. */
+	public static boolean isTeleport(ItemFacts item)
+	{
+		return item.hasTag("teleport") || TELEPORT_GEAR.contains(item.getName().toLowerCase(Locale.ROOT))
+			|| isDiaryItem(item.getName());
+	}
 
-	/** Crafting supplies the wiki doesn't list as crafting items: glassmaking ingredients. */
-	static final Set<String> CRAFTING_SUPPLIES = new HashSet<>(Arrays.asList("bucket of sand", "soda ash"));
+	/** Skilling items the wiki doesn't list as tools: storage bags, firelighters, hunter jars, compost... */
+	static final Set<String> EXTRA_TOOLS = new HashSet<>(Arrays.asList("clockwork", "coal bag", "open coal bag",
+		"gem bag", "open gem bag", "fish barrel", "open fish barrel", "log basket", "open log basket", "herb sack",
+		"open herb sack", "seed box", "open seed box", "tackle box", "plank sack", "impling jar", "butterfly jar",
+		"red firelighter", "green firelighter", "blue firelighter", "purple firelighter", "white firelighter",
+		"compost", "supercompost", "ultracompost", "bow string spool", "hunter kit", "huntsman's kit",
+		// gem storage, bait, mixology and other newer skilling kit the wiki doesn't tag as tools
+		"gem pouch", "open gem pouch", "gem satchel", "open gem satchel", "gem tote", "open gem tote", "gem sack",
+		"open gem sack", "diabolic worms", "shark lure", "fine fish offcuts", "makeshift spear", "bottomless milk bucket",
+		"bottomless milk bucket (empty)", "chugging barrel", "reagent pouch", "open reagent pouch", "silklined herb sack",
+		"open silklined herb sack"));
+
+	/**
+	 * Crafting supplies the wiki doesn't list as crafting items (glassmaking ingredients, silk, dyes), or
+	 * lists as food (clay, seaweed, buckets of water for soft clay).
+	 */
+	static final Set<String> CRAFTING_SUPPLIES = new HashSet<>(Arrays.asList("bucket of sand", "soda ash", "clay",
+		"soft clay", "seaweed", "giant seaweed", "bucket of water", "silk", "battlestaff", "red dye", "yellow dye",
+		"blue dye", "orange dye", "green dye", "purple dye", "pink dye", "ball of cotton", "bolt of cotton", "bolt of canvas",
+		"bale of flax", "pheasant tail feathers"));
+
+	/** Raw furs (bear, kebbit, larupia, antelope...), with the hides. Sailing cargo crates of fur stay out. */
+	static boolean isFur(String n)
+	{
+		return (n.equals("fur") || n.endsWith(" fur")) && !n.startsWith("crate of ");
+	}
+
+	/** Other loot from hunted creatures (spikes, bird feathers, antlers, jerboa tails...): with the hunter meat and furs. */
+	static final Set<String> HUNTER_MATERIALS = new HashSet<>(Arrays.asList("kebbit spike", "long kebbit spike",
+		"kebbit claws", "stripy feather", "red feather", "yellow feather", "orange feather", "blue feather",
+		"hunter spear tips", "sunlight antelope antler", "moonlight antelope antler", "antelope hoof shard",
+		"jerboa tail", "large jerboa tail", "wyrmscraig goat hoof",
+		// rare creature parts and reward sacks from hunter rumours
+		"chinchompa tuft", "red chinchompa tuft", "kebbity tuft", "herby tuft", "tailfeathers", "blue butterfly wing",
+		"white butterfly wing", "black butterfly wing", "sunlight moth wing", "moonlight moth wing", "swamp lizard claw",
+		"salamander claw", "orange salamander claw", "red salamander claw", "larupia ear", "graahk horn spur",
+		"kyatt tooth chip", "fox fluff", "hunters' loot sack (basic)", "hunters' loot sack (adept)",
+		"hunters' loot sack (expert)", "hunters' loot sack (master)", "hunters' loot sack (supplies)"));
+
+	/** Key of the {@link #HUNTER_MATERIALS} inside the hunter group: after the meat and furs. */
+	static final String HUNTER_MATERIAL = "hunter material";
+
+	/** Hunter's fur and meat pouches (open or closed): hunter tools. */
+	static boolean isHunterPouch(String n)
+	{
+		return n.matches("(small|medium|large) (fur|meat) pouch( \\(open\\))?");
+	}
+
+	/** Eaten for the healing (or to lower your hitpoints) though the wiki doesn't list them as food. */
+	static final Set<String> EXTRA_FOOD = new HashSet<>(Arrays.asList("purple sweets", "bones to peaches",
+		"dwarven rock cake", "locator orb", "waterskin(4)", "waterskin(3)", "waterskin(2)", "waterskin(1)",
+		"waterskin(0)"));
+
+	/** Herblore secondaries the wiki lists as potions or not at all: vials and coconut milk. */
+	static final Set<String> EXTRA_SECONDARIES = new HashSet<>(Arrays.asList("vial", "vial of water", "coconut milk",
+		"mox paste", "aga paste", "lye paste"));
+
+	/** Rune-like supplies: blighted spell sacks and the pages that charge the tomes. */
+	static boolean isRuneSupply(String n)
+	{
+		return n.startsWith("blighted ") && n.endsWith(" sack") || n.equals("burnt page") || n.equals("soaked page");
+	}
+
+	/** Combat boosts that aren't potions: with the potions. */
+	static final Set<String> BOOSTS = new HashSet<>(Arrays.asList("imbued heart", "saturated heart"));
+
+	/** Dwarf multicannon parts: one cannon, kept together with the slayer gear. */
+	static final Set<String> CANNON_PARTS = new HashSet<>(Arrays.asList("cannon base", "cannon stand",
+		"cannon barrels", "cannon furnace"));
+
+	/** Gold and gem jewellery straight from the furnace, waiting to be enchanted: a crafting product, not a tool. */
+	static boolean isUnenchantedJewellery(String n)
+	{
+		return n.matches("(gold|opal|jade|topaz|sapphire|emerald|ruby|diamond|dragonstone|onyx|zenyte) "
+			+ "(ring|necklace|amulet|bracelet|amulet \\(u\\))");
+	}
+
+	/** Key of the unenchanted jewellery inside the crafting group. */
+	static final String JEWELLERY = "jewellery";
 
 	/** The skill a tool is for, by name ("Dragon pickaxe" -> mining). "other" when unknown. */
 	static String toolSkill(String name)
 	{
 		String full = name.toLowerCase(Locale.ROOT);
 		String n = full.replaceAll("\\s*\\(.*\\)$", "");
-		if (n.contains("pickaxe") || n.equals("coal bag") || n.contains("gem bag"))
+		if (n.contains("pickaxe") || n.equals("coal bag") || n.matches("(open )?gem (bag|pouch|satchel|tote|sack)"))
 		{
 			return "mining";
 		}
@@ -299,23 +401,26 @@ public final class Classifier
 		}
 		if (n.contains("fishing") || n.contains("harpoon") || n.contains("lobster pot") || n.endsWith(" net")
 			|| n.contains("bait") || n.equals("feather") || n.contains("fish barrel") || n.contains("karambwan vessel")
-			|| n.contains("barbarian rod") || n.equals("sandworms") || n.equals("spirit flakes") || n.contains("tackle box"))
+			|| n.contains("barbarian rod") || n.equals("sandworms") || n.equals("spirit flakes") || n.contains("tackle box")
+			|| n.equals("diabolic worms") || n.equals("shark lure") || n.equals("fine fish offcuts"))
 		{
-			return n.contains("butterfly") ? "hunter" : "fishing";
+			// butterfly and insect nets catch butterflies and moths: hunter, not fishing
+			return n.contains("butterfly") || n.contains("insect net") ? "hunter" : "fishing";
 		}
 		if (n.equals("spade") || n.equals("rake") || n.contains("dibber") || n.contains("secateurs") || n.contains("trowel")
 			|| n.contains("watering can") || n.contains("compost bucket") || n.contains("plant pot") || n.contains("plant cure")
-			|| n.equals("basket") || n.endsWith("sack")
+			|| n.equals("basket") || n.endsWith("sack") && !n.contains("herb sack") && !n.contains("plank sack")
+			|| n.contains("compost") || n.contains("seed box")
 			|| full.matches("(apples|bananas|oranges|strawberries|tomatoes)\\(\\d\\)"))
 		{
 			return "farming";
 		}
-		if (n.contains("snare") || n.contains("box trap") || n.contains("butterfly") || n.contains("noose wand")
-			|| n.contains("teasing stick") || n.contains("impling jar") || n.equals("clockwork"))
+		if (n.contains("snare") || n.contains("box trap") || n.contains("net trap") || n.equals("hunter kit") || n.equals("huntsman's kit") || n.equals("makeshift spear") || n.contains("butterfly") || n.contains("noose wand")
+			|| n.contains("teasing stick") || n.contains("impling jar") || n.equals("clockwork") || isHunterPouch(full))
 		{
 			return "hunter";
 		}
-		if (n.equals("chisel") || n.equals("needle") || n.equals("thread") || n.contains("glassblowing") || n.contains("mould")
+		if (n.endsWith("chisel") || n.equals("needle") || n.equals("costume needle") || n.equals("thread") || n.contains("glassblowing") || n.contains("mould")
 			|| n.equals("shears"))
 		{
 			return "crafting";
@@ -324,7 +429,7 @@ public final class Classifier
 		{
 			return "smithing";
 		}
-		if (n.equals("knife"))
+		if (n.equals("knife") || n.equals("bow string spool"))
 		{
 			return "fletching";
 		}
@@ -336,7 +441,15 @@ public final class Classifier
 		{
 			return "construction";
 		}
-		if (n.contains("pestle and mortar"))
+		if (n.endsWith("plank sack"))
+		{
+			return "construction";
+		}
+		if (n.startsWith("bottomless milk bucket"))
+		{
+			return "cooking";
+		}
+		if (n.contains("pestle and mortar") || n.endsWith("herb sack") || n.endsWith("reagent pouch") || n.equals("chugging barrel"))
 		{
 			return "herblore";
 		}
@@ -365,6 +478,10 @@ public final class Classifier
 	public static boolean isSlayerItem(ItemFacts item)
 	{
 		String n = item.getName().toLowerCase(Locale.ROOT);
+		if (n.matches("(red|orange|brown|yellow) spice.*"))
+		{
+			return false; // hell-rat spices: the wiki files the yellow one under slayer, they're quest items
+		}
 		return SLAYER_NAMES.contains(n) || n.startsWith("slayer ring") || n.startsWith("enchanted gem")
 			|| item.hasTag("slayer");
 	}
@@ -379,7 +496,11 @@ public final class Classifier
 	{
 		return n.endsWith(" bolts (unf)") || n.equals("arrow shaft") || n.equals("headless arrow") || n.equals("bow string")
 			|| n.endsWith(" arrowtips") || n.endsWith(" dart tip") || n.endsWith(" javelin heads")
-			|| n.endsWith(" bow (u)") || n.endsWith("shortbow (u)") || n.endsWith("longbow (u)");
+			|| n.endsWith(" bow (u)") || n.endsWith("shortbow (u)") || n.endsWith("longbow (u)")
+			|| n.endsWith(" bolt tips") || n.endsWith(" limbs") || n.endsWith(" stock")
+			// atlatl darts and seeking arrows, and the feathers that stand in for normal ones
+			|| n.endsWith(" dart tips") || n.endsWith(" dart shaft") || n.endsWith(" arrow shaft") || n.matches("(seeking )?headless (arrow|atlatl dart)")
+			|| n.equals("gryphon feather") || n.equals("stymphike feather");
 	}
 
 	/** Sailing kinds in the order they sit in the group. */
@@ -451,6 +572,59 @@ public final class Classifier
 		{
 			return new Placement(Group.CURRENCY, n);
 		}
+		if (CANNON_PARTS.contains(n))
+		{
+			return new Placement(settings.isSlayerInGearTab() ? Group.SLAYER : Group.OTHER, "cannon");
+		}
+		if (EXTRA_SECONDARIES.contains(n))
+		{
+			return new Placement(Group.SECONDARIES, n); // vials get filled with water for unfinished potions
+		}
+		if (n.matches("compost potion\\(\\d\\)"))
+		{
+			return new Placement(Group.TOOLS, "farming"); // only ever used on compost bins
+		}
+		if (EXTRA_TOOLS.contains(n))
+		{
+			String skill = toolSkill(item.getName());
+			return new Placement("herblore".equals(skill) ? Group.HERBLORE_TOOLS : Group.TOOLS, skill);
+		}
+		if (CRAFTING_SUPPLIES.contains(n))
+		{
+			return new Placement(Group.CRAFTING, n);
+		}
+		if ((isFur(n) || n.startsWith("raw ")) && Levels.hunter(n) >= 0)
+		{
+			return new Placement(Group.HUNTER, n); // hunted meat and fur together, apart from fish and hides
+		}
+		if (HUNTER_MATERIALS.contains(n))
+		{
+			return new Placement(Group.HUNTER, HUNTER_MATERIAL);
+		}
+		if (isFur(n))
+		{
+			return new Placement(Group.HIDES, n); // bear and wolf fur
+		}
+		if (isHunterPouch(n))
+		{
+			return new Placement(Group.TOOLS, "hunter");
+		}
+		if (EXTRA_FOOD.contains(n))
+		{
+			return new Placement(Group.FOOD, n);
+		}
+		if (BOOSTS.contains(n))
+		{
+			return new Placement(Group.POTIONS, n);
+		}
+		if (isRuneSupply(n))
+		{
+			return new Placement(Group.RUNES, n);
+		}
+		if (n.equals("clue box"))
+		{
+			return new Placement(Group.CLUES, n); // holds your clue scrolls
+		}
 		if (n.startsWith("bird nest"))
 		{
 			// every nest (empty, seeds, ring, egg) ends up crushed for saradomin brews: beside the crushed nests
@@ -508,8 +682,9 @@ public final class Classifier
 			{
 				return new Placement(Group.TELEPORT_TABLETS, n);
 			}
-			if (n.contains("scroll"))
+			if (n.contains("scroll") || n.endsWith(" teleport"))
 			{
+				// "Pest control teleport", "Zul-andra teleport": scrolls (tablets were caught above)
 				return new Placement(Group.TELEPORT_SCROLLS, n);
 			}
 			return new Placement(Group.TELEPORT_OTHER, n);
@@ -517,6 +692,14 @@ public final class Classifier
 		if (item.hasTag("rune") || n.endsWith("rune pouch"))
 		{
 			return new Placement(Group.RUNES, n);
+		}
+		if (item.hasTag("secondary") && item.hasTag("food") && !n.startsWith("raw "))
+		{
+			return new Placement(Group.SECONDARIES, n); // jangerberries, garlic, chocolate bars
+		}
+		if (item.hasTag("produce") && item.hasTag("food"))
+		{
+			return new Placement(Group.PRODUCE, n); // potatoes, cabbages, bananas...: farming produce, not food
 		}
 		if (item.hasTag("potion") || item.hasTag("food") && n.matches(".*\\(\\d\\)$") && !n.startsWith("raw "))
 		{
@@ -572,7 +755,7 @@ public final class Classifier
 		{
 			return new Placement(Group.SECONDARIES, n);
 		}
-		if (item.hasTag("sapling") || n.endsWith(" sapling") || n.endsWith(" seedling"))
+		if (item.hasTag("sapling") || n.endsWith(" sapling") || n.matches(".* seedling( \\(w\\))?"))
 		{
 			return new Placement(Group.SAPLINGS, n);
 		}
@@ -618,6 +801,16 @@ public final class Classifier
 		{
 			return new Placement(Group.SKILLING_OUTFITS, skill);
 		}
+		if (item.getEquip() != null && isUnenchantedJewellery(n))
+		{
+			return new Placement(Group.CRAFTING, JEWELLERY);
+		}
+		if (item.getEquip() != null && item.hasTag("jewellery") && item.isTradeable() && item.getEquip().isCombatRelevant()
+			&& !isSkillingWearable(item) && "other".equals(SkillingTab.wearableSkill(n)) && !n.endsWith(" tiara"))
+		{
+			// outclassed combat jewellery (amulet of accuracy...): loot, not a skilling item
+			return new Placement(dropGroup(item, settings), n);
+		}
 		if (item.getEquip() != null && (isSkillingWearable(item) || item.hasTag("jewellery") || n.endsWith(" tiara")
 			|| n.endsWith(" signet")))
 		{
@@ -635,6 +828,14 @@ public final class Classifier
 		{
 			return new Placement(Group.CRAFTING, n);
 		}
+		if (isTrophyHead(n))
+		{
+			return new Placement(Group.OUTFITS, "trophy"); // mounted in your house: with the cosmetics
+		}
+		if (!item.isTradeable() && questsFinished(item, n, settings))
+		{
+			return new Placement(Group.QUEST_DONE, n);
+		}
 		if (item.hasTag("quest") && !item.isTradeable())
 		{
 			return new Placement(Group.QUEST, n);
@@ -644,6 +845,32 @@ public final class Classifier
 			return new Placement(dropGroup(item, settings), n);
 		}
 		return new Placement(item.hasTag("quest") ? Group.QUEST : Group.OTHER, n);
+	}
+
+	/** Boss and slayer monster heads you mount in your house (KQ head, Vorkath's head...). */
+	static boolean isTrophyHead(String n)
+	{
+		return n.matches("(abyssal|araxyte|basilisk|kq|kbd|vorkath's|kurask|cockatrice|crawling hand|kalphite) heads?");
+	}
+
+	/** Quest items you still use after their quests (ghasts in Mort Myre...): never flagged as finished. */
+	static final Set<String> KEPT_AFTER_QUEST = new HashSet<>(Arrays.asList("druid pouch"));
+
+	/** True when every quest the wiki lists for the item is finished, so it has no quest use left. */
+	static boolean questsFinished(ItemFacts item, String n, LayoutSettings settings)
+	{
+		if (item.getQuests().isEmpty() || settings.getFinishedQuests().isEmpty() || KEPT_AFTER_QUEST.contains(n))
+		{
+			return false;
+		}
+		for (String q : item.getQuests())
+		{
+			if (!settings.getFinishedQuests().contains(q.toLowerCase(Locale.ROOT)))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** Human readable reason for putting an item in a group (shown in the preview tooltip). */
@@ -666,6 +893,9 @@ public final class Classifier
 				return "Slayer equipment";
 			case CLUE_ITEMS:
 				return "Needed for " + clueTiers(item) + " clue steps; kept apart so it isn't sold or alched";
+			case QUEST_DONE:
+				return "Only used in " + String.join(", ", item.getQuests()) + ", which you've finished. Probably safe to "
+					+ "drop or destroy; check the wiki first";
 			case OTHER:
 				return item.isTradeable() ? "Other" : "Other (untradeable, no known category)";
 			default:

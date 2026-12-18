@@ -12,3 +12,9 @@ nbproject/
 bankdumps/
 # personal Claude notes
 CLAUDE.local.md
+# Python bytecode from tools/
+__pycache__/
+# local Claude Code launch configs and worktrees
+.claude/
+# written by the RuneLite dev client
+null-ignored.json

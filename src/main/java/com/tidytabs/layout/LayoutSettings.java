@@ -58,6 +58,19 @@ public class LayoutSettings
 	@Builder.Default
 	boolean mainAccount = true;
 
+	/**
+	 * Lower-case names of the quests you've finished. Untradeable quest items whose quests are all in here
+	 * go to "Finished quest items". Empty (unknown) flags nothing.
+	 */
+	@Builder.Default
+	Set<String> finishedQuests = Collections.emptySet();
+
+	/**
+	 * Your Construction level when house storage hints are on, 0 when they're off (or the level is unknown).
+	 * Costumes, toys and clue rewards that fit in costume room furniture you can build go to "Fits in your house".
+	 */
+	int houseStorageLevel;
+
 	/** Let placeholders of gear you don't own (not banked, worn or carried) count as best in slot. */
 	@Builder.Default
 	boolean placeholdersCanBeBest = false;

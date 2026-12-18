@@ -16,7 +16,7 @@ import java.util.Map;
  * The skilling tab, one coloured section per skill holding everything for that skill: its outfit (a column:
  * head, body, legs, feet), its tools and its skilling wearables / jewellery. Sailing supplies in the same tab
  * get a section of their own after the other skills. Items flow column by column,
- * 4 rows tall, so a skill's things sit together and skills follow each other without gaps.
+ * 4 rows tall, in bands 8 columns wide. A skill never straddles two bands: {@link #pack} picks the order.
  */
 final class SkillingTab
 {
@@ -46,9 +46,21 @@ final class SkillingTab
 		{
 			return "thieving";
 		}
-		if (n.contains("amulet of chemistry"))
+		if (n.contains("amulet of chemistry") || n.contains("alchemist's amulet"))
 		{
 			return "herblore";
+		}
+		if (n.contains("amulet of bounty"))
+		{
+			return "farming"; // extra seeds from allotments
+		}
+		if (n.contains("ring of pursuit"))
+		{
+			return "hunter"; // tracks the creatures of hunter rumours
+		}
+		if (n.contains("medallion of the deep"))
+		{
+			return "sailing"; // breathe underwater while diving
 		}
 		if (n.contains("binding necklace") || n.endsWith("tiara"))
 		{
@@ -67,7 +79,7 @@ final class SkillingTab
 			return "cooking";
 		}
 		if (n.contains("boots of lightness") || n.contains("ring of endurance") || n.contains("spotted cape")
-			|| n.contains("grapple")
+			|| n.contains("grapple") || n.equals("hallowed ring")
 			|| n.contains("spottier cape"))
 		{
 			return "agility";
@@ -123,19 +135,15 @@ final class SkillingTab
 		// sailing supplies when they share the tab, already in their own order (repair kits, cannonballs...)
 		items.get("sailing").addAll(groups.getOrDefault(Group.SAILING, Collections.emptyList()));
 
-		// flow everything column by column (4 tall): an outfit always starts a fresh column
-		List<ItemFacts[]> columns = new ArrayList<>();
-		List<int[]> columnSections = new ArrayList<>();
+		// one unit per skill: its outfit columns, then the rest flowing column by column (4 tall)
 		List<Section> sections = new ArrayList<>();
-		int[] fill = {HEIGHT}; // cells used in the current column; HEIGHT = full, start a new one
-		List<ItemFacts> tail = new ArrayList<>();
-		int[] tailSec = {-1};
+		List<Unit> units = new ArrayList<>();
+		Unit other = null;
 		for (String skill : SKILLS)
 		{
 			List<ItemFacts> loose = new ArrayList<>();
 			List<Map<Slot, ItemFacts>> sets = SetColumns.columns(outfits.get(skill),
 				Comparator.comparing((List<ItemFacts> set) -> String.valueOf(SetColumns.stem(set.get(0).getName()))), loose, 3);
-			List<ItemFacts> rest = new ArrayList<>();
 			if (sets.isEmpty() && items.get(skill).isEmpty() && loose.isEmpty())
 			{
 				continue;
@@ -145,37 +153,49 @@ final class SkillingTab
 			int size = outfits.get(skill).size() + items.get(skill).size();
 			boolean apart = !"other".equals(skill) && mode == SkillColumns.EVERY_SKILL_APART
 				|| !"other".equals(skill) && mode == SkillColumns.BIGGER_APART && (!sets.isEmpty() || size >= 3);
-			if (apart)
-			{
-				fill[0] = HEIGHT;
-			}
-			int sec = sections.size();
+			Unit u = new Unit(sections.size(), apart);
 			sections.add(new Section(Character.toUpperCase(skill.charAt(0)) + skill.substring(1),
 				COLORS[SKILLS.indexOf(skill) % COLORS.length]));
+			List<ItemFacts> rest = new ArrayList<>();
 			for (Map<Slot, ItemFacts> outfit : sets)
 			{
 				ItemFacts[] col = new ItemFacts[HEIGHT];
-				int[] secs = new int[HEIGHT];
-				Arrays.fill(secs, sec);
 				for (int r = 0; r < HEIGHT; r++)
 				{
 					col[r] = outfit.remove(OUTFIT_COLUMN[r]);
 				}
-				columns.add(col);
-				columnSections.add(secs);
-				fill[0] = HEIGHT;
+				u.outfitColumns.add(col);
 				rest.addAll(outfit.values()); // gloves, cape...: next to the outfit
 			}
 			rest.addAll(loose);
 			rest.addAll(items.get(skill));
-			for (ItemFacts i : rest)
+			u.rest.addAll(rest);
+			if ("other".equals(skill))
 			{
-				if ("other".equals(skill) && fill[0] == HEIGHT && columns.size() % Grid.COLUMNS == 0)
+				other = u;
+			}
+			else
+			{
+				units.add(u);
+			}
+		}
+
+		Flow flow = pack(units);
+		List<ItemFacts[]> columns = flow.columns;
+		List<int[]> columnSections = flow.sections;
+		int[] fill = {flow.fill};
+		List<ItemFacts> tail = new ArrayList<>();
+		int[] tailSec = {-1};
+		if (other != null)
+		{
+			for (ItemFacts i : other.rest)
+			{
+				if (fill[0] == HEIGHT && columns.size() % Grid.COLUMNS == 0)
 				{
 					// the band is full: a fresh 4 tall band for a few leftovers would be mostly fillers,
 					// so the rest of "other" goes row by row underneath instead
 					tail.add(i);
-					tailSec[0] = sec;
+					tailSec[0] = other.section;
 					continue;
 				}
 				if (fill[0] == HEIGHT)
@@ -188,7 +208,7 @@ final class SkillingTab
 					fill[0] = 0;
 				}
 				columns.get(columns.size() - 1)[fill[0]] = i;
-				columnSections.get(columnSections.size() - 1)[fill[0]] = sec;
+				columnSections.get(columnSections.size() - 1)[fill[0]] = other.section;
 				fill[0]++;
 			}
 		}
@@ -227,7 +247,250 @@ final class SkillingTab
 		return Block.rows("Skilling", 0x95A5A6, rows, rowSecs, sections);
 	}
 
-	private static final List<String> POUCHES = Arrays.asList("colossal", "giant", "large", "medium", "small");
+	/** One skill's section: outfit columns first, then its other items flowing down the columns. */
+	private static final class Unit
+	{
+		final int section;
+		final boolean apart;
+		final List<ItemFacts[]> outfitColumns = new ArrayList<>();
+		final List<ItemFacts> rest = new ArrayList<>();
+
+		Unit(int section, boolean apart)
+		{
+			this.section = section;
+			this.apart = apart;
+		}
+	}
+
+	/** Columns laid out so far, 4 tall; every {@link Grid#COLUMNS} columns make a band. */
+	private static final class Flow
+	{
+		final List<ItemFacts[]> columns = new ArrayList<>();
+		final List<int[]> sections = new ArrayList<>();
+		/** Cells used in the last column; HEIGHT = full, the next item starts a new one. */
+		int fill = HEIGHT;
+
+		/** Lays out a unit: outfit columns first, then the rest flowing down from where the flow stands. */
+		void place(Unit u)
+		{
+			if (u.apart)
+			{
+				fill = HEIGHT;
+			}
+			for (ItemFacts[] col : u.outfitColumns)
+			{
+				int[] secs = new int[HEIGHT];
+				Arrays.fill(secs, u.section);
+				columns.add(col.clone());
+				sections.add(secs);
+				fill = HEIGHT;
+			}
+			for (ItemFacts i : u.rest)
+			{
+				if (fill == HEIGHT)
+				{
+					int[] secs = new int[HEIGHT];
+					Arrays.fill(secs, -1);
+					columns.add(new ItemFacts[HEIGHT]);
+					sections.add(secs);
+					fill = 0;
+				}
+				columns.get(columns.size() - 1)[fill] = i;
+				sections.get(sections.size() - 1)[fill] = u.section;
+				fill++;
+			}
+		}
+
+		/** Leaves the rest of the band empty, so the next unit starts a fresh band. */
+		void endBand(int bandEnd)
+		{
+			while (columns.size() < bandEnd)
+			{
+				int[] secs = new int[HEIGHT];
+				Arrays.fill(secs, -1);
+				columns.add(new ItemFacts[HEIGHT]);
+				sections.add(secs);
+			}
+			fill = HEIGHT;
+		}
+	}
+
+	/** A filler cell costs 1; taking a skill ahead of one that comes before it in skill order costs this much. */
+	static final double SKIP_COST = 2.0;
+
+	/** How many partial layouts the packing search keeps per step. */
+	private static final int BEAM = 400;
+
+	/** A partial packing: which units are placed, in which order, and where the flow stands. */
+	private static final class Packing
+	{
+		final long placed;
+		final int[] order;
+		final int columns;
+		final int fill;
+		final double cost;
+
+		Packing(long placed, int[] order, int columns, int fill, double cost)
+		{
+			this.placed = placed;
+			this.order = order;
+			this.columns = columns;
+			this.fill = fill;
+			this.cost = cost;
+		}
+	}
+
+	/** Columns used and the fill of the last one after placing a unit at (columns, fill); index 2 = first column. */
+	private static int[] advance(Unit u, int columns, int fill)
+	{
+		int n = columns;
+		int f = u.apart ? HEIGHT : fill;
+		int first = -1;
+		for (int c = 0; c < u.outfitColumns.size(); c++)
+		{
+			n++;
+			f = HEIGHT;
+			first = first < 0 ? n - 1 : first;
+		}
+		int r = u.rest.size();
+		if (r > 0)
+		{
+			if (f == HEIGHT)
+			{
+				n++;
+				f = 0;
+			}
+			first = first < 0 ? n - 1 : first;
+			int room = HEIGHT - f;
+			if (r <= room)
+			{
+				f += r;
+			}
+			else
+			{
+				r -= room;
+				n += (r + HEIGHT - 1) / HEIGHT;
+				f = r % HEIGHT == 0 ? HEIGHT : r % HEIGHT;
+			}
+		}
+		return new int[]{n, f, first};
+	}
+
+	/** True when the unit can't fit in one band at all: it may be split. */
+	private static boolean tooWide(Unit u)
+	{
+		return advance(u, 0, HEIGHT)[0] > Grid.COLUMNS;
+	}
+
+	/**
+	 * Where a unit lands from (columns, fill): never split over two bands (unless it's wider than a band), so a
+	 * unit that would cross the band edge starts the next band. Returns {columns, fill} after it.
+	 */
+	private static int[] land(Unit u, int columns, int fill)
+	{
+		int[] a = advance(u, columns, fill);
+		if (!tooWide(u) && a[2] / Grid.COLUMNS != (a[0] - 1) / Grid.COLUMNS)
+		{
+			int bandEnd = (a[2] / Grid.COLUMNS + 1) * Grid.COLUMNS;
+			a = advance(u, bandEnd, HEIGHT);
+		}
+		return a;
+	}
+
+	private static int itemCount(Unit u)
+	{
+		int n = u.rest.size();
+		for (ItemFacts[] col : u.outfitColumns)
+		{
+			for (ItemFacts i : col)
+			{
+				n += i == null ? 0 : 1;
+			}
+		}
+		return n;
+	}
+
+	/**
+	 * Lays the skills out so none is split over two bands (unless it's wider than a band) with as few fillers
+	 * as possible, staying close to skill order: a search over the order of the sections, where every filler
+	 * cell costs 1 and taking a skill ahead of k others costs k * {@link #SKIP_COST}. Small sections (cooking,
+	 * fletching, construction) end up plugging the gaps a bigger one leaves when it moves to the next band.
+	 */
+	private static Flow pack(List<Unit> units)
+	{
+		int count = units.size();
+		int[] items = new int[count];
+		for (int i = 0; i < count; i++)
+		{
+			items[i] = itemCount(units.get(i));
+		}
+		List<Packing> beam = new ArrayList<>();
+		beam.add(new Packing(0, new int[0], 0, HEIGHT, 0));
+		for (int step = 0; step < count; step++)
+		{
+			Map<String, Packing> next = new java.util.HashMap<>();
+			for (Packing p : beam)
+			{
+				int skipped = 0;
+				for (int i = 0; i < count; i++)
+				{
+					if ((p.placed & 1L << i) != 0)
+					{
+						continue;
+					}
+					int[] a = land(units.get(i), p.columns, p.fill);
+					int before = p.columns * HEIGHT - (HEIGHT - p.fill);
+					int after = a[0] * HEIGHT - (HEIGHT - a[1]);
+					double cost = p.cost + (after - before - items[i]) + SKIP_COST * skipped;
+					skipped++;
+					int[] order = Arrays.copyOf(p.order, p.order.length + 1);
+					order[p.order.length] = i;
+					Packing q = new Packing(p.placed | 1L << i, order, a[0], a[1], cost);
+					String key = q.placed + ":" + q.columns + ":" + q.fill;
+					Packing old = next.get(key);
+					if (old == null || q.cost < old.cost || q.cost == old.cost && earlier(q.order, old.order))
+					{
+						next.put(key, q);
+					}
+				}
+			}
+			beam = new ArrayList<>(next.values());
+			beam.sort((x, y) -> x.cost != y.cost ? Double.compare(x.cost, y.cost) : earlier(x.order, y.order) ? -1 : 1);
+			if (beam.size() > BEAM)
+			{
+				beam = new ArrayList<>(beam.subList(0, BEAM));
+			}
+		}
+		// costs only count cells up to the last item: the end of the last band holds nothing, it costs nothing
+		Packing best = beam.get(0);
+		Flow flow = new Flow();
+		for (int i : best.order)
+		{
+			Unit u = units.get(i);
+			int[] a = advance(u, flow.columns.size(), flow.fill);
+			if (!tooWide(u) && a[2] / Grid.COLUMNS != (a[0] - 1) / Grid.COLUMNS)
+			{
+				flow.endBand((a[2] / Grid.COLUMNS + 1) * Grid.COLUMNS);
+			}
+			flow.place(u);
+		}
+		return flow;
+	}
+
+	/** Lexicographic order on unit indexes: the layout closer to skill order wins a tie. */
+	private static boolean earlier(int[] x, int[] y)
+	{
+		for (int i = 0; i < Math.min(x.length, y.length); i++)
+		{
+			if (x[i] != y[i])
+			{
+				return x[i] < y[i];
+			}
+		}
+		return x.length < y.length;
+	}
+
+	private static final List<String> POUCHES =Arrays.asList("colossal", "giant", "large", "medium", "small");
 
 	/** Essence pouches biggest first (their alch values don't follow their size); everything else after. */
 	private static int pouchRank(String name)

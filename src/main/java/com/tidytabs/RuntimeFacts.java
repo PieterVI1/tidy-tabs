@@ -99,6 +99,8 @@ public class RuntimeFacts
 			.bossSetups(boss != null ? boss.bc : 0)
 			.bossSecond(boss != null ? boss.b2 : 0)
 			.bosses(boss != null ? boss.bosses() : java.util.Collections.emptyList())
+			.quests(rec != null ? rec.quests() : java.util.Collections.emptyList())
+			.houseStorage(rec != null ? rec.h : null)
 			.build();
 	}
 }

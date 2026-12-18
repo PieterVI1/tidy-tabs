@@ -28,8 +28,6 @@ public class Block
 	/** Optional per-cell section (index into {@link #cellSections}) for rows mode, same shape as rows. */
 	private List<List<Integer>> rowSections;
 	private List<Section> cellSections;
-	private Block left;
-	private Block right;
 	/**
 	 * Rows mode: cells {row (relative to this block), col} the next plain block may fill (e.g. the space
 	 * next to a lone graceful block, or under outfit columns that have no gloves).
@@ -37,6 +35,7 @@ public class Block
 	private List<int[]> freeCells = new ArrayList<>();
 	/** Plain mode: carry on in the row the previous block ended in instead of starting a new one. */
 	private boolean continueRow;
+	private boolean flowAfterFirst;
 	/** From the layout profile: TRUE always starts a new row, FALSE only when it doesn't fit; null = the policy. */
 	private Boolean newRow;
 
@@ -62,6 +61,16 @@ public class Block
 	Block freeCells(List<int[]> cells)
 	{
 		this.freeCells = cells;
+		return this;
+	}
+
+	/**
+	 * Columns block: the next plain block starts right behind the last item of the first column (clues behind
+	 * the currency), inside that column while the other columns are beside it, full width below them.
+	 */
+	Block flowAfterFirst()
+	{
+		this.flowAfterFirst = true;
 		return this;
 	}
 
@@ -158,23 +167,6 @@ public class Block
 		return b;
 	}
 
-	/** Two plain blocks next to each other, 4 columns each. Falls back to the non-empty one. */
-	public static Block sideBySide(Block left, Block right)
-	{
-		if (left.isEmpty())
-		{
-			return right;
-		}
-		if (right.isEmpty())
-		{
-			return left;
-		}
-		Block b = new Block(left.getName() + " | " + right.getName(), left.getRgb());
-		b.left = left;
-		b.right = right;
-		return b;
-	}
-
 	/** Columns mode: several blocks next to each other, each in its own column range. */
 	private List<Block> parts;
 	private int[] widths;
@@ -201,20 +193,11 @@ public class Block
 		return rows != null;
 	}
 
-	public boolean isSideBySide()
-	{
-		return left != null;
-	}
-
 	public boolean isEmpty()
 	{
 		if (isRows())
 		{
 			return rows.isEmpty();
-		}
-		if (isSideBySide())
-		{
-			return left.isEmpty() && right.isEmpty();
 		}
 		if (isColumns())
 		{
@@ -260,20 +243,31 @@ public class Block
 		// absolute cells next to / under the previous rows block that the next plain block may use
 		List<int[]> free = null;
 		boolean pendingBreak = false;
+		// the previous block was a small plain group in the left half of its row
+		boolean smallLeft = false;
+		// the free cells are beside a rows block (runes...), not behind a column that the next group continues
+		boolean freeBesideRows = false;
 		for (Block b : blocks)
 		{
 			if (b.isEmpty())
 			{
 				continue;
 			}
-			boolean plain = !b.isRows() && !b.isSideBySide() && !b.isColumns() && b.getUnitWidth() == 0;
+			boolean plain = !b.isRows() && !b.isColumns() && b.getUnitWidth() == 0;
 			if (Boolean.TRUE.equals(b.newRow))
 			{
 				free = null;
 			}
+			if (free != null && freeBesideRows && plain && !fitsFree(grid, free, b.cellCount()) && b.cellCount() <= Grid.COLUMNS)
+			{
+				// a small group that only partly fits beside the previous block isn't split: it starts a row
+				free = null;
+				pendingBreak = true;
+			}
 			if (free != null && plain)
 			{
 				// use the space beside the previous block first, then carry on below it
+				smallLeft = false;
 				int section = grid.addSection(b.getName(), b.getRgb());
 				List<Integer> ids = b.flatIds();
 				int i = 0;
@@ -302,7 +296,7 @@ public class Block
 				continue;
 			}
 			free = null;
-			boolean shaped = b.isRows() || b.isSideBySide() || b.isColumns() || b.getUnitWidth() > 0;
+			boolean shaped = b.isRows() || b.isColumns() || b.getUnitWidth() > 0;
 			boolean breakRow = shaped || newRowPerBlock || pendingBreak
 				|| policy == FillerMode.RowPolicy.IF_NO_FIT && col + b.cellCount() > Grid.COLUMNS;
 			if (Boolean.TRUE.equals(b.newRow))
@@ -318,11 +312,22 @@ public class Block
 				breakRow = false;
 			}
 			pendingBreak = false;
-			if (breakRow && col != 0)
+			// two small groups share a row, one per half: the second starts in the right half, so both
+			// still start in a fixed column and a 2-item group doesn't cost a whole padded row
+			boolean rightHalf = newRowPerBlock && plain && smallLeft && b.cellCount() <= HALF
+				&& !Boolean.TRUE.equals(b.newRow) && !b.continueRow;
+			smallLeft = false;
+			if (rightHalf)
+			{
+				col = HALF;
+			}
+			else if (breakRow && col != 0)
 			{
 				row++;
 				col = 0;
 			}
+			int startRow = row;
+			int startCol = col;
 
 			if (b.isRows())
 			{
@@ -363,13 +368,16 @@ public class Block
 						free.add(new int[]{top + cell[0], cell[1]});
 					}
 					free.sort(java.util.Comparator.<int[]>comparingInt(c -> c[0]).thenComparingInt(c -> c[1]));
+					freeBesideRows = true;
 				}
 				continue;
 			}
 			if (b.isColumns())
 			{
+				int top = row;
 				int col0 = 0;
 				int end = row;
+				int othersEnd = row;
 				for (int i = 0; i < b.parts.size(); i++)
 				{
 					Block part = b.parts.get(i);
@@ -377,6 +385,7 @@ public class Block
 					if (!part.isEmpty())
 					{
 						int sec = grid.addSection(part.getName(), part.getRgb());
+						int partEnd;
 						if (part.isRows())
 						{
 							int[] mapped = null;
@@ -402,25 +411,39 @@ public class Block
 									place(grid, row + ri, col0 + c, r.get(c), cellSec);
 								}
 							}
-							end = Math.max(end, row + part.rows.size());
+							partEnd = row + part.rows.size();
 						}
 						else
 						{
-							end = Math.max(end, grid.packBlock(col0, w, row, part.flatIds(), sec));
+							partEnd = grid.packBlock(col0, w, row, part.flatIds(), sec);
+						}
+						end = Math.max(end, partEnd);
+						if (i > 0)
+						{
+							othersEnd = Math.max(othersEnd, partEnd);
 						}
 					}
 					col0 += w;
 				}
 				row = end;
-				continue;
-			}
-			if (b.isSideBySide())
-			{
-				int ls = grid.addSection(b.left.getName(), b.left.getRgb());
-				int rs = grid.addSection(b.right.getName(), b.right.getRgb());
-				int endLeft = grid.packBlock(0, HALF, row, b.left.flatIds(), ls);
-				int endRight = grid.packBlock(HALF, HALF, row, b.right.flatIds(), rs);
-				row = Math.max(endLeft, endRight);
+				Block first = b.parts.get(0);
+				if (b.flowAfterFirst && !first.isEmpty() && !first.isRows())
+				{
+					int n = first.cellCount();
+					int w0 = b.widths[0];
+					int lastRow = top + (n - 1) / w0;
+					int lastCol = (n - 1) % w0;
+					free = new ArrayList<>();
+					freeBesideRows = false;
+					for (int r = lastRow; r < end; r++)
+					{
+						int to = r >= othersEnd ? Grid.COLUMNS : w0;
+						for (int c = r == lastRow ? lastCol + 1 : 0; c < to; c++)
+						{
+							free.add(new int[]{r, c});
+						}
+					}
+				}
 				continue;
 			}
 
@@ -448,8 +471,25 @@ public class Block
 			}
 			// break after this block, unless the next one asks to continue the row
 			pendingBreak = newRowPerBlock || b.getUnitWidth() > 0;
+			// a plain group that fits in the left half of one row (with a free cell before the right half)
+			// lets the next small group take the right half
+			smallLeft = plain && startCol == 0 && row == startRow && col > 0 && col < HALF;
 		}
 		return grid;
+	}
+
+	/** True when {@code n} ids fit in the free cells that are still empty. */
+	private static boolean fitsFree(Grid grid, List<int[]> free, int n)
+	{
+		int empty = 0;
+		for (int[] cell : free)
+		{
+			if (!grid.hasItem(cell[0], cell[1]))
+			{
+				empty++;
+			}
+		}
+		return n <= empty;
 	}
 
 	private static void place(Grid grid, int row, int col, Integer id, int section)

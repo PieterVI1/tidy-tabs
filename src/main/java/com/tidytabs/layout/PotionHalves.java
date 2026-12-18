@@ -231,11 +231,6 @@ final class PotionHalves
 		return Block.rows("Potions", supportRgb, rows, secs, sections);
 	}
 
-	static String familyOf(ItemFacts p)
-	{
-		return p.getName().toLowerCase(Locale.ROOT).replaceAll("\\s*\\(\\d\\)$", "").trim();
-	}
-
 	private static List<Integer[]> packHalf(List<String> families, Map<String, Integer[]> byFamily)
 	{
 		List<Integer[]> rows = new ArrayList<>();

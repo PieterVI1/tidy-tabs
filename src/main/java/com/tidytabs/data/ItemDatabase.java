@@ -44,6 +44,15 @@ public class ItemDatabase
 		public int b2;
 		/** a few of those bosses */
 		public List<String> bb;
+		/** quests the item is used in (wiki "quest" field) */
+		public List<String> q;
+		/** costume room furniture that stores it ("ac", "tc2"...), see HouseStorage */
+		public String h;
+
+		public List<String> quests()
+		{
+			return q == null ? Collections.emptyList() : q;
+		}
 
 		public List<String> bosses()
 		{

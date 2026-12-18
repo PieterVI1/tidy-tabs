@@ -25,6 +25,7 @@ public final class LayoutEngine
 	}
 
 	@Value
+	@lombok.AllArgsConstructor
 	public static class Plan
 	{
 		/** Planned tabs, ordered by tab number. */
@@ -35,6 +36,14 @@ public final class LayoutEngine
 		Map<Integer, String> reasons;
 		/** Bank item id -> debug details (lines separated by \n). */
 		Map<Integer, String> debug;
+		/** How many bank items each group holds (combat gear and its slayer block count as GEAR). */
+		Map<Group, Integer> groupSizes;
+
+		public Plan(List<TabLayout> tabs, Map<Integer, Integer> tabOfItem, Map<Integer, String> reasons,
+			Map<Integer, String> debug)
+		{
+			this(tabs, tabOfItem, reasons, debug, Collections.emptyMap());
+		}
 
 		public TabLayout tab(int number)
 		{
@@ -49,12 +58,30 @@ public final class LayoutEngine
 		}
 	}
 
+	/** Items the gear tab plans: the combat gear that stays, plus the slayer block. */
+	private static int gearItems(List<ItemFacts> gearPool, GearPlanner gear)
+	{
+		java.util.Set<ItemFacts> gone = new java.util.HashSet<>(gear.getReleased());
+		gone.addAll(gear.getOutclassed());
+		int n = 0;
+		for (ItemFacts i : gearPool)
+		{
+			n += gone.contains(i) ? 0 : 1;
+		}
+		return n + gear.getSlayerCount();
+	}
+
 	private static final int[] PALETTE = {
 		0xE67E22, 0x1ABC9C, 0x3498DB, 0xE74C3C, 0x9B59B6, 0xF1C40F, 0x2ECC71, 0xD35400, 0x16A085, 0x8E44AD,
 	};
 
 	public static Plan plan(List<ItemFacts> bank, LayoutSettings settings)
 	{
+		bank = new ArrayList<>(withoutMembersSuffix(bank));
+		// the plan must not depend on where items sit now: the guide re-plans after every drag, and a tie broken
+		// by bank order (platelegs vs plateskirt, which of two better items outclasses a third) flips as soon as
+		// the player moves one of them, so the guide would chase its own tail
+		bank.sort(Comparator.comparingInt(ItemFacts::getId).thenComparing(ItemFacts::isPlaceholder));
 		GearPlanner gear = new GearPlanner(settings);
 		List<ItemFacts> gearPool = new ArrayList<>();
 		List<ItemFacts> others = new ArrayList<>();
@@ -66,7 +93,10 @@ public final class LayoutEngine
 			}
 			boolean combat = item.getEquip() != null && item.getEquip().getSlot() != null
 				&& (item.getEquip().isCombatRelevant() || GearPlanner.isStatlessGear(item));
-			if (combat && !item.hasTag("tool") && !Classifier.isSlayerItem(item) && !Classifier.isSkillCape(item)
+			String lower = item.getName().toLowerCase(java.util.Locale.ROOT);
+			// plain battlestaffs and unenchanted jewellery are crafting materials, even with a few bonuses
+			boolean material = Classifier.CRAFTING_SUPPLIES.contains(lower) || Classifier.isUnenchantedJewellery(lower);
+			if (combat && !material && !item.hasTag("tool") && !Classifier.isSlayerItem(item) && !Classifier.isSkillCape(item)
 				&& !Classifier.isGraceful(item) && Classifier.outfitSkill(item) == null && !Classifier.isSkillingWearable(item))
 			{
 				gearPool.add(item);
@@ -103,6 +133,12 @@ public final class LayoutEngine
 			keys.put(item, item.getName());
 			reasons.merge(item.getId(), Classifier.reason(item, g, settings), (gearWhy, groupWhy) -> gearWhy + "; " + groupWhy);
 		}
+
+		moveToHouse(groups, keys, reasons, settings);
+		// counted now: potion recipe rows take herbs and secondaries out of their groups further on
+		Map<Group, Integer> groupSizes = new EnumMap<>(Group.class);
+		groups.forEach((g, list) -> groupSizes.put(g, list.size()));
+		groupSizes.put(Group.GEAR, gearItems(gearPool, gear));
 
 		LayoutProfile profile = settings.getProfile().normalized();
 		Grid gearGrid = gear.build();
@@ -165,10 +201,65 @@ public final class LayoutEngine
 			String gearDebug = gear.getDebug().get(item.getId());
 			debug.put(item.getId(), gearDebug == null ? general : general + "\n" + gearDebug);
 		}
-		return new Plan(tabs, tabOfItem, reasons, debug);
+		return new Plan(tabs, tabOfItem, reasons, debug, groupSizes);
 	}
 
-	private static final Comparator<ItemFacts> BY_TIER = Comparator.comparingLong((ItemFacts i) -> (long) i.getHighAlch())
+	/**
+	 * With house storage hints on: costumes, toys and clue rewards that costume room furniture you can build
+	 * holds leave their group for "Fits in your house".
+	 */
+	private static void moveToHouse(Map<Group, List<ItemFacts>> groups, Map<ItemFacts, String> keys,
+		Map<Integer, String> reasons, LayoutSettings settings)
+	{
+		int level = settings.getHouseStorageLevel();
+		if (level < HouseStorage.ROOM_LEVEL)
+		{
+			return;
+		}
+		List<ItemFacts> house = new ArrayList<>();
+		for (Group g : HouseStorage.FROM)
+		{
+			List<ItemFacts> items = groups.get(g);
+			if (items == null)
+			{
+				continue;
+			}
+			for (java.util.Iterator<ItemFacts> it = items.iterator(); it.hasNext(); )
+			{
+				ItemFacts item = it.next();
+				HouseStorage h = HouseStorage.forItem(item, level);
+				if (h != null)
+				{
+					it.remove();
+					house.add(item);
+					keys.put(item, h.name());
+					reasons.put(item.getId(), h.reason());
+				}
+			}
+		}
+		if (!house.isEmpty())
+		{
+			groups.computeIfAbsent(Group.HOUSE, g -> new ArrayList<>()).addAll(house);
+		}
+	}
+
+	/**
+	 * Free-to-play worlds show members items as "Pyromancer garb (Members)". Every name rule (outfits, tools,
+	 * levels...) expects the plain name, so the suffix goes before anything looks at the names.
+	 */
+	static List<ItemFacts> withoutMembersSuffix(List<ItemFacts> bank)
+	{
+		List<ItemFacts> out = new ArrayList<>(bank.size());
+		for (ItemFacts item : bank)
+		{
+			String n = item.getName();
+			out.add(n != null && n.endsWith(" (Members)")
+				? item.toBuilder().name(n.substring(0, n.length() - " (Members)".length())).build() : item);
+		}
+		return out;
+	}
+
+	private static final Comparator<ItemFacts> BY_TIER =Comparator.comparingLong((ItemFacts i) -> (long) i.getHighAlch())
 		.thenComparing(ItemFacts::getName)
 		.thenComparingInt(ItemFacts::getId);
 
@@ -228,6 +319,15 @@ public final class LayoutEngine
 				// planks by value, the nails you build them with right behind them (bronze ... rune)
 				return Comparator.comparing((ItemFacts i) -> "nails".equals(keys.get(i)))
 					.thenComparingInt(i -> "nails".equals(keys.get(i)) ? metalRank(i.getName()) : 0).thenComparing(BY_TIER);
+			case HIDES:
+				// hides and leather, then bear and wolf fur
+				return Comparator.comparing((ItemFacts i) -> Classifier.isFur(i.getName().toLowerCase(java.util.Locale.ROOT)))
+					.thenComparing(BY_TIER);
+			case HUNTER:
+				// the meat, then the furs, each by Hunter level, then spikes, feathers, antlers...
+				return Comparator.comparingInt((ItemFacts i) -> Classifier.HUNTER_MATERIAL.equals(keys.get(i)) ? 2
+						: Classifier.isFur(i.getName().toLowerCase(java.util.Locale.ROOT)) ? 1 : 0)
+					.thenComparingInt(i -> Levels.hunter(i.getName())).thenComparing(BY_TIER);
 			case HERBS_GRIMY:
 			case HERBS_CLEAN:
 				return Comparator.comparingInt((ItemFacts i) -> Levels.herb(i.getName())).thenComparing(BY_TIER);
@@ -238,7 +338,19 @@ public final class LayoutEngine
 					.thenComparingInt(i -> Levels.seedLevel(i.getName())).thenComparing(BY_TIER);
 			case CRAFTING:
 				// fletching materials (bow strings, shafts, unfinished bolts...) together after the other crafting supplies
-				return Comparator.comparing((ItemFacts i) -> Classifier.FLETCHING.equals(keys.get(i))).thenComparing(BY_TIER);
+				// unenchanted jewellery in between
+				return Comparator.comparingInt((ItemFacts i) -> Classifier.FLETCHING.equals(keys.get(i)) ? 2
+					: Classifier.JEWELLERY.equals(keys.get(i)) ? 1 : 0).thenComparing(BY_TIER);
+			case HOUSE:
+				// per furniture (wardrobe, fancy dress box, armour case...), one outfit's pieces together
+				return Comparator.comparingInt((ItemFacts i) -> HouseStorage.valueOf(keys.get(i)).ordinal())
+					.thenComparing(i -> String.valueOf(SetColumns.stem(i.getName())))
+					.thenComparingInt(i -> i.getEquip() == null ? 99 : SetColumns.ROW_ORDER.indexOf(i.getEquip().getSlot()))
+					.thenComparing(ItemFacts::getName);
+			case FOOD:
+				// healing fish best first, then the rest by GE price (closer to how much it heals than the alch value)
+				return Comparator.comparingInt((ItemFacts i) -> fishRank(i.getName()))
+					.thenComparingLong(i -> -i.getGePrice()).thenComparing(ItemFacts::getName);
 			case CLUE_ITEMS:
 				return Comparator.comparingInt(Classifier::clueTierRank).thenComparing(ItemFacts::getName);
 			case ELEMENTAL_STAFFS:
@@ -278,7 +390,15 @@ public final class LayoutEngine
 		}
 	}
 
-	private static final List<String> CLUE_TIER_NAMES = Arrays.asList("beginner", "easy", "medium", "hard", "elite", "master");
+	/** Position in {@link PotionHalves#FISH} (blighted fish as their normal kind), after them when not listed. */
+	private static int fishRank(String name)
+	{
+		String n = name.toLowerCase(java.util.Locale.ROOT).replaceFirst("^blighted ", "");
+		int i = PotionHalves.FISH.indexOf(n);
+		return i >= 0 ? i : PotionHalves.FISH.size();
+	}
+
+	private static final List<String> CLUE_TIER_NAMES =Arrays.asList("beginner", "easy", "medium", "hard", "elite", "master");
 
 	/** Tier from the name, "(elite)" -> 4; no tier after all of them. */
 	private static int clueTier(String name)
@@ -333,6 +453,7 @@ public final class LayoutEngine
 
 	/** Built together when they share a tab: currency | graceful | pets columns. */
 	private static final Set<Group> MAIN_COLUMNS = EnumSet.of(Group.CURRENCY, Group.GRACEFUL, Group.PETS);
+	private static final int CLUES_RGB = 0xD4AC0D;
 	/** Built together as one section per skill (sailing supplies as the sailing section). */
 	private static final Set<Group> SKILLING = EnumSet.of(Group.SKILLING_OUTFITS, Group.TOOLS, Group.SKILLING_JEWELLERY,
 		Group.SAILING);
@@ -433,6 +554,14 @@ public final class LayoutEngine
 			if (main != null)
 			{
 				done.addAll(MAIN_COLUMNS);
+				if (tab.contains(Group.CLUES) && !done.contains(Group.CLUES))
+				{
+					// clues carry on right behind the last currency item
+					done.add(Group.CLUES);
+					main = new ArrayList<>(main);
+					main.get(0).flowAfterFirst();
+					main.add(1, block(Group.CLUES, CLUES_RGB, sorted(groups, Group.CLUES, order(Group.CLUES, keys))));
+				}
 				return main;
 			}
 		}
@@ -496,7 +625,9 @@ public final class LayoutEngine
 				// a less used tab: no 2x3 blocks (mostly half empty for hat/top/legs costumes); just keep the
 				// pieces of one outfit next to each other, head to feet
 				List<ItemFacts> items = new ArrayList<>(groups.getOrDefault(g, Collections.emptyList()));
-				items.sort(Comparator.comparing((ItemFacts i) -> String.valueOf(SetColumns.stem(i.getName())))
+				// mounted heads (trophies) after the wearables
+				items.sort(Comparator.comparing((ItemFacts i) -> "trophy".equals(keys.get(i)))
+					.thenComparing(i -> String.valueOf(SetColumns.stem(i.getName())))
 					.thenComparingInt(i -> i.getEquip() == null ? 99 : SetColumns.ROW_ORDER.indexOf(i.getEquip().getSlot()))
 					.thenComparing(ItemFacts::getName));
 				return Collections.singletonList(block(g, rgb, items));

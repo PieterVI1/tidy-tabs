@@ -1,7 +1,6 @@
 package com.tidytabs;
 
 import com.tidytabs.layout.LayoutEngine;
-import com.tidytabs.layout.Grid;
 import com.tidytabs.layout.LayoutSettings;
 import com.tidytabs.layout.PotionLayout;
 import com.tidytabs.layout.TabLayout;
@@ -12,7 +11,6 @@ import static com.tidytabs.LayoutEngineTest.facts;
 import static com.tidytabs.LayoutEngineTest.idOf;
 import static com.tidytabs.LayoutEngineTest.print;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -274,15 +272,14 @@ public class ShapesTest
 		LayoutEngine.Plan plan = LayoutEngine.plan(bank, settings().skillColumns(com.tidytabs.layout.SkillColumns.EVERY_SKILL_APART).build());
 		plan.getTabs().forEach(LayoutEngineTest::print);
 		TabLayout main = plan.getTabs().get(plan.getTabs().size() - 1);
-		// currency | graceful | pets side by side, clues as the very last slots (they leave no placeholder)
+		// currency | graceful | pets side by side
 		assertEquals(idOf("Coins"), cell(main, 0, 0));
 		assertEquals(idOf("Graceful hood"), cell(main, 0, 4));
 		List<Integer> cells = main.getCells();
 		// scroll boxes (they keep a placeholder) first, the actual clue scrolls last
 		assertTrue(cells.indexOf(idOf("Scroll box (elite)")) < cells.indexOf(idOf("Clue scroll (hard)")));
-		int lastClue = Math.max(cells.indexOf(idOf("Clue scroll (hard)")), cells.indexOf(idOf("Clue scroll (medium)")));
-		assertEquals(cells.size() - 1, lastClue);
-		assertTrue(cells.indexOf(idOf("Clue scroll (hard)")) >= 3 * 8);
+		// clues carry on right behind the last currency item, inside the currency columns
+		assertEquals(idOf("Scroll box (elite)"), cell(main, 0, 1));
 
 		TabLayout skilling = plan.getTabs().stream().filter(t -> t.getTitle().equals("Skilling")).findFirst().get();
 		// per skill, 4 tall columns: mining (pickaxe), smithing (hammer), then fishing: the angler outfit
